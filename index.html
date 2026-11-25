@@ -1,0 +1,1808 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>던전 합(合) 로그라이크</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-void: #09080c;
+      --bg-panel: #13111a;
+      --bg-card: #1a1724;
+      --border-subtle: rgba(212, 175, 55, 0.18);
+      --border-strong: rgba(220, 38, 38, 0.45);
+      --accent-gold: #e0b24a;
+      --accent-crimson: #ef4444;
+      --accent-violet: #a855f7;
+      --accent-cyan: #38bdf8;
+      --accent-emerald: #10b981;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-void);
+      background-image:
+        radial-gradient(circle at 18% 12%, rgba(153, 27, 27, 0.16), transparent 42%),
+        radial-gradient(circle at 82% 18%, rgba(88, 28, 135, 0.18), transparent 45%),
+        radial-gradient(circle at 50% 95%, rgba(20, 83, 45, 0.12), transparent 50%);
+      color: #f3f1f7;
+      overflow-x: hidden;
+    }
+
+    .font-display {
+      font-family: 'Cinzel', 'Noto Sans KR', serif;
+    }
+
+    .font-mono-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Dark fantasy surface depth */
+    .dark-panel {
+      background: linear-gradient(180deg, rgba(24, 21, 33, 0.94) 0%, rgba(14, 12, 20, 0.97) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+
+    .dark-panel-gold {
+      background: linear-gradient(180deg, rgba(30, 25, 38, 0.96) 0%, rgba(15, 13, 21, 0.98) 100%);
+      border: 1px solid rgba(224, 178, 74, 0.3);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6), 0 0 24px rgba(224, 178, 74, 0.07);
+    }
+
+    /* Custom tactile RPG button */
+    .rpg-btn {
+      position: relative;
+      transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .rpg-btn:hover:not(:disabled) {
+      transform: translateY(-2px);
+      filter: brightness(1.08);
+    }
+
+    .rpg-btn:active:not(:disabled) {
+      transform: translateY(1px);
+      filter: brightness(0.96);
+    }
+
+    .rpg-btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    @keyframes pulseHit {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.03); }
+    }
+
+    @keyframes shakeDamage {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+
+    .anim-hit {
+      animation: shakeDamage 0.32s ease;
+    }
+
+    .anim-clash-win {
+      animation: pulseHit 0.28s ease;
+    }
+
+    /* Scrollbar styling */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 13, 22, 0.6);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(224, 178, 74, 0.28);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(224, 178, 74, 0.48);
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-amber-500/30 selection:text-amber-200">
+  <div id="app" class="min-h-screen w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col gap-4"></div>
+
+  <!-- Toast / Modal Message Overlay (No alert/confirm) -->
+  <div id="modal-root" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4"></div>
+
+  <script>
+    /**
+     * 던전 합(合) 로그라이크 - Single-File Game Engine & UI
+     * ------------------------------------------------------------------------
+     * Architecture Overview:
+     * 1. Constants & Templates:
+     *    - CHARACTER_TEMPLATES: 일반인, 방화범, 번개 맞은 사람, 싸이코
+     *    - BODY_PARTS: 머리 (head), 몸통 (torso), 팔 (arm), 다리 (leg)
+     *    - ENEMY_POOL: 일반 몬스터, 인간형 몬스터, 중간 보스, 최종 보스
+     *    - CARD_POOL: 가호 (반영구적, 신체 부위 부여) & 장비 (화상/마비/출혈 등 키워드)
+     * 2. Game State (`state`):
+     *    - phase: 'select_char' | 'combat' | 'card_reward' | 'victory' | 'gameover'
+     *    - floor: 1..6 (progresses through normal, humanoid, mid-boss, final boss)
+     *    - player: hp, maxHp, sanity, basePower, speed, evasion, burn, bleed, paralysis,
+     *              bodyParts (가호 buffs), gear (장비 키워드 & 보너스), characterId
+     *    - enemy: name, type ('normal' | 'humanoid' | 'mid_boss' | 'final_boss'),
+     *             hp, maxHp, sanity, powerMin, powerMax, speed, evasion,
+     *             burn, bleed, paralysis, fear, confusion, panic,
+     *             bodyParts (null for normal monsters; object for humanoid/bosses),
+     *             betrayedFlag
+     *    - allies: array of captured/submitted allies participating in combat
+     *    - clashPreview: last clash breakdown for visual feedback
+     *    - rewardCards: 3 cards offered after defeating an enemy
+     *    - logs: timestamped Korean combat & dungeon log entries
+     * 3. Core Mechanics:
+     *    - 합(Clash) Resolution: compares attacker vs defender clash power; equal -> re-clash
+     *      (capped up to 6 re-clashes to prevent infinite stalls); higher -> hit & apply effects;
+     *      lower -> take damage from opponent's clash.
+     *    - Body Part Targeting & Effects:
+     *      * 팔(Arm) destroyed/damaged -> lowers attack damage output
+     *      * 다리(Leg) destroyed/damaged -> lowers speed & evasion chance
+     *      * 몸통(Torso) destroyed -> 즉사 (instant death)
+     *      * 머리(Head) hit -> chance to inflict 혼란 (disobey orders); destroyed -> 즉사 (instant death)
+     *    - Capture & Submission:
+     *      * 포획 조건: HP <= 20% AND 정신력 <= -25 -> becomes ally with HP 70%, 정신력 0
+     *      * 굴복 조건: 정신력 <= -35 AND HP <= 15% -> higher capture rate, becomes ally with HP 50%, 정신력 -15
+     *    - Ally Behavior & Betrayal:
+     *      * 정신력 <= -45 -> 패닉 (Panic: 공포 -> 패닉, may disobey orders)
+     *      * 일반 몬스터 동료: no body parts; if 정신력 >= 20, may attack allies!
+     *      * 중간 보스 동료: betrays if HP <= 30% or 정신력 <= -30
+     *      * 최종 보스: cannot be allied unless in 굴복 state; once allied via 굴복, never betrays!
+     *    - Status Effects:
+     *      * 화상(Burn): deals damage & increases negative probability/chance; 방화범 triggers 폭발(Explosion)
+     *        when burn >= threshold (consumes burn for heavy damage + can destroy body part on humanoid/boss)
+     *      * 마비(Paralysis): chance of action failure (행동 불능) & lowers speed
+     *      * 출혈(Bleed): deals continuous damage on turn/action
+     */
+
+    const BODY_PART_ORDER = ['head', 'torso', 'arm', 'leg'];
+
+    const BODY_PART_META = {
+      head: {
+        id: 'head',
+        name: '머리',
+        icon: '💀',
+        effectDesc: '피격 시 혼란 확률 / 파괴 시 즉사',
+        shortRule: '혼란 부여 · 파괴 시 즉사'
+      },
+      torso: {
+        id: 'torso',
+        name: '몸통',
+        icon: '🛡️',
+        effectDesc: '핵심 신체 · 파괴 시 즉사',
+        shortRule: '파괴 시 즉사'
+      },
+      arm: {
+        id: 'arm',
+        name: '팔',
+        icon: '⚔️',
+        effectDesc: '손상/파괴 시 공격 딜 감소',
+        shortRule: '딜 감소'
+      },
+      leg: {
+        id: 'leg',
+        name: '다리',
+        icon: '🦶',
+        effectDesc: '손상/파괴 시 속도 및 회피율 감소',
+        shortRule: '속도·회피 감소'
+      }
+    };
+
+    const CHARACTER_TEMPLATES = {
+      civilian: {
+        id: 'civilian',
+        name: '일반인',
+        badge: '균형형 생존자',
+        icon: '🧍',
+        color: 'amber',
+        maxHp: 120,
+        basePower: 14,
+        speed: 11,
+        evasion: 12,
+        summary: '평범한 생존자지만 극한의 공포 속에서도 끈질기게 합을 버텨냅니다.',
+        passives: [
+          '안정적인 기본 합 위력(14)과 균형 잡힌 체력(120)',
+          '합 승리 시 정신력 +3 회복(공포·패닉 완화에 유리)'
+        ]
+      },
+      arsonist: {
+        id: 'arsonist',
+        name: '방화범',
+        badge: '화상 & 폭발 특화',
+        icon: '🔥',
+        color: 'orange',
+        maxHp: 112,
+        basePower: 15,
+        speed: 12,
+        evasion: 10,
+        summary: '화염을 다루는 광기 어린 방화범. 화상이 쌓이면 거대한 폭발을 일으킵니다.',
+        passives: [
+          '합 승리 시 적에게 [화상 +3] 부여',
+          '적 화상 6 이상 시 [폭발] 발동: 화상을 소모해 큰 피해 + 인간형/보스 신체 파괴 시도'
+        ]
+      },
+      lightning: {
+        id: 'lightning',
+        name: '번개 맞은 사람',
+        badge: '전기 & 마비 제어',
+        icon: '⚡',
+        color: 'sky',
+        maxHp: 108,
+        basePower: 15,
+        speed: 14,
+        evasion: 15,
+        summary: '낙뢰를 맞고 각성한 전도체. 고압 전류로 적의 행동 불능과 속도 저하를 노립니다.',
+        passives: [
+          '높은 기본 속도(14)와 회피율(15%)',
+          '합 승리 시 확률(55%)로 적에게 [마비 +2] 부여'
+        ]
+      },
+      psycho: {
+        id: 'psycho',
+        name: '싸이코',
+        badge: '출혈 & 정신 압박',
+        icon: '🔪',
+        color: 'rose',
+        maxHp: 106,
+        basePower: 12,
+        speed: 13,
+        evasion: 13,
+        summary: '직접 타격 딜은 약하지만 집요한 베기로 출혈과 정신적 붕괴를 유도합니다.',
+        passives: [
+          '기본 합 위력이 12로 낮지만, 합 승리 시 [출혈 +3] 및 적 정신력 -6 추가 피해',
+          '출혈 스택이 높을수록 추가 출혈 데미지 증폭'
+        ]
+      }
+    };
+
+    const ENEMY_TEMPLATES = [
+      {
+        id: 'slime_hound',
+        floor: 1,
+        name: '심연의 점액수',
+        type: 'normal',
+        typeLabel: '일반 몬스터',
+        icon: '🫧',
+        hasBodyParts: false,
+        maxHp: 75,
+        sanity: 10,
+        powerMin: 8,
+        powerMax: 13,
+        speed: 9,
+        evasion: 6,
+        desc: '신체 부위가 없는 미지의 점액 괴물. 포획해 동료로 삼을 수 있으나 정신력이 높아지면 동료를 공격합니다.'
+      },
+      {
+        id: 'cultist_zealot',
+        floor: 2,
+        name: '핏빛 의식 광신도',
+        type: 'humanoid',
+        typeLabel: '인간형 몬스터',
+        icon: '🗡️',
+        hasBodyParts: true,
+        maxHp: 96,
+        sanity: 5,
+        powerMin: 10,
+        powerMax: 15,
+        speed: 11,
+        evasion: 10,
+        desc: '머리·몸통·팔·다리 신체 부위를 지닌 인간형 광신도. 부위별 파괴와 혼란 유도가 핵심입니다.'
+      },
+      {
+        id: 'gargoyle_stalker',
+        floor: 3,
+        name: '뼈조각 사냥꾼',
+        type: 'humanoid',
+        typeLabel: '인간형 몬스터',
+        icon: '🦴',
+        hasBodyParts: true,
+        maxHp: 115,
+        sanity: 0,
+        powerMin: 12,
+        powerMax: 17,
+        speed: 13,
+        evasion: 14,
+        desc: '민첩한 인간형 추적자. 다리를 노려 속도와 회피를 깎거나 팔을 부숴 화력을 줄여야 합니다.'
+      },
+      {
+        id: 'mid_boss_inquisitor',
+        floor: 4,
+        name: '중간 보스 · 심문관 카론',
+        type: 'mid_boss',
+        typeLabel: '중간 보스',
+        icon: '⛓️',
+        hasBodyParts: true,
+        maxHp: 155,
+        sanity: -5,
+        powerMin: 14,
+        powerMax: 20,
+        speed: 13,
+        evasion: 12,
+        desc: '강력한 중간 보스. 포획해 동료로 둘 수 있으나 체력 30% 이하 또는 정신력 -30 이하 시 배신할 위험이 있습니다.'
+      },
+      {
+        id: 'hollow_warden',
+        floor: 5,
+        name: '공허의 감시자',
+        type: 'humanoid',
+        typeLabel: '인간형 몬스터',
+        icon: '👁️',
+        hasBodyParts: true,
+        maxHp: 140,
+        sanity: -10,
+        powerMin: 15,
+        powerMax: 21,
+        speed: 12,
+        evasion: 13,
+        desc: '심연 끝자락을 지키는 인간형 수호자. 머리를 타격해 혼란을 노리거나 몸통·머리를 파괴하세요.'
+      },
+      {
+        id: 'final_boss_sovereign',
+        floor: 6,
+        name: '최종 보스 · 멸망의 군주 벨페고르',
+        type: 'final_boss',
+        typeLabel: '최종 보스',
+        icon: '👑',
+        hasBodyParts: true,
+        maxHp: 210,
+        sanity: -12,
+        powerMin: 17,
+        powerMax: 24,
+        speed: 14,
+        evasion: 14,
+        desc: '던전의 주인. [굴복] 상태(정신력 -35 이하 & 체력 15% 이하)가 아니면 동료로 만들 수 없으며, 굴복 동료가 되면 절대 배신하지 않습니다.'
+      }
+    ];
+
+    const CARD_POOL = [
+      // 가호 (Blessing - 반영구적, 신체 부위 부여)
+      {
+        id: 'blessing_iron_head',
+        kind: 'blessing',
+        kindLabel: '가호 · 반영구적',
+        targetPart: 'head',
+        name: '강철 두개골의 가호',
+        desc: '[머리]에 반영구 부여: 합 위력 +2, 혼란 저항 및 적중 시 혼란 확률 +15%',
+        applyPart: (part) => {
+          part.powerBonus += 2;
+          part.confusionChanceBonus += 15;
+          part.blessings.push('강철 두개골(+2 위력, +15% 혼란)');
+        }
+      },
+      {
+        id: 'blessing_aegis_torso',
+        kind: 'blessing',
+        kindLabel: '가호 · 반영구적',
+        targetPart: 'torso',
+        name: '심장 수호자의 가호',
+        desc: '[몸통]에 반영구 부여: 최대 체력 +25, 받는 피해 -15%',
+        applyPart: (part, player) => {
+          part.dmgReduction += 0.15;
+          part.blessings.push('심장 수호자(-15% 피격)');
+          player.maxHp += 25;
+          player.hp = Math.min(player.maxHp, player.hp + 25);
+        }
+      },
+      {
+        id: 'blessing_titan_arm',
+        kind: 'blessing',
+        kindLabel: '가호 · 반영구적',
+        targetPart: 'arm',
+        name: '파쇄권의 가호',
+        desc: '[팔]에 반영구 부여: 합 위력 +3, 공격 피해량 +20%',
+        applyPart: (part) => {
+          part.powerBonus += 3;
+          part.dmgBonus += 0.2;
+          part.blessings.push('파쇄권(+3 위력, +20% 딜)');
+        }
+      },
+      {
+        id: 'blessing_gale_leg',
+        kind: 'blessing',
+        kindLabel: '가호 · 반영구적',
+        targetPart: 'leg',
+        name: '질풍보의 가호',
+        desc: '[다리]에 반영구 부여: 속도 +3, 회피율 +10%, 합 위력 +1',
+        applyPart: (part, player) => {
+          part.powerBonus += 1;
+          part.blessings.push('질풍보(+1 위력, 속도·회피 상승)');
+          player.speed += 3;
+          player.evasion = Math.min(65, player.evasion + 10);
+        }
+      },
+      {
+        id: 'blessing_abyss_mind',
+        kind: 'blessing',
+        kindLabel: '가호 · 반영구적',
+        targetPart: 'head',
+        name: '냉철한 이성의 가호',
+        desc: '[머리]에 반영구 부여: 합 승리 시 정신력 +4 추가 회복, 패닉 확률 감소',
+        applyPart: (part) => {
+          part.sanityGainBonus += 4;
+          part.blessings.push('냉철한 이성(+4 정신력 회복)');
+        }
+      },
+
+      // 장비 (Gear - 화상, 마비, 출혈 등 키워드 부여)
+      {
+        id: 'gear_cinder_blade',
+        kind: 'gear',
+        kindLabel: '장비 · 키워드',
+        keyword: '화상',
+        name: '잿불 각인 검',
+        desc: '[장비] 합 승리 시 [화상 +3] 부여 및 공격력 +3',
+        applyGear: (player) => {
+          player.gear.powerBonus += 3;
+          player.gear.burnOnHit += 3;
+          player.gear.items.push('잿불 각인 검 (화상 +3)');
+        }
+      },
+      {
+        id: 'gear_shock_gauntlet',
+        kind: 'gear',
+        kindLabel: '장비 · 키워드',
+        keyword: '마비',
+        name: '축전 코일 건틀릿',
+        desc: '[장비] 합 승리 시 확률(45%)로 [마비 +2] 부여 및 합 위력 +2',
+        applyGear: (player) => {
+          player.gear.powerBonus += 2;
+          player.gear.paralyzeChance += 45;
+          player.gear.paralyzeStacks += 2;
+          player.gear.items.push('축전 코일 건틀릿 (마비 부여)');
+        }
+      },
+      {
+        id: 'gear_serrated_fang',
+        kind: 'gear',
+        kindLabel: '장비 · 키워드',
+        keyword: '출혈',
+        name: '톱니 피갈퀴',
+        desc: '[장비] 합 승리 시 [출혈 +3] 부여 및 합 위력 +2',
+        applyGear: (player) => {
+          player.gear.powerBonus += 2;
+          player.gear.bleedOnHit += 3;
+          player.gear.items.push('톱니 피갈퀴 (출혈 +3)');
+        }
+      },
+      {
+        id: 'gear_hellfire_lantern',
+        kind: 'gear',
+        kindLabel: '장비 · 키워드',
+        keyword: '화상',
+        name: '지옥불 등불',
+        desc: '[장비] [화상 +2] 부여 및 화상 보유 적에게 추가 피해 +20%',
+        applyGear: (player) => {
+          player.gear.burnOnHit += 2;
+          player.gear.burnBonusDmg += 0.2;
+          player.gear.items.push('지옥불 등불 (화상 +2, 화상 추가딜)');
+        }
+      },
+      {
+        id: 'gear_crimson_mantle',
+        kind: 'gear',
+        kindLabel: '장비 · 키워드',
+        keyword: '출혈',
+        name: '진홍의 피갑옷',
+        desc: '[장비] 최대 체력 +20, 합 승리 시 [출혈 +2] 부여',
+        applyGear: (player) => {
+          player.maxHp += 20;
+          player.hp = Math.min(player.maxHp, player.hp + 20);
+          player.gear.bleedOnHit += 2;
+          player.gear.items.push('진홍의 피갑옷 (출혈 +2, 체력 +20)');
+        }
+      }
+    ];
+
+    // Mutable Game State
+    const state = {
+      phase: 'select_char', // 'select_char' | 'combat' | 'card_reward' | 'victory' | 'gameover'
+      selectedCharId: null,
+      floor: 1,
+      selectedTargetPart: 'torso', // 'head' | 'torso' | 'arm' | 'leg'
+      player: null,
+      enemy: null,
+      allies: [],
+      clashSummary: null,
+      rewardCards: [],
+      logs: [],
+      animTarget: null // 'player' | 'enemy' | null
+    };
+
+    function nowTimeStr() {
+      const d = new Date();
+      return d.toTimeString().slice(0, 8);
+    }
+
+    function addLog(text, type = 'info') {
+      state.logs.unshift({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        time: nowTimeStr(),
+        text,
+        type // 'info' | 'win' | 'lose' | 'draw' | 'status' | 'capture' | 'danger'
+      });
+      if (state.logs.length > 120) {
+        state.logs.length = 120;
+      }
+    }
+
+    function randInt(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    function createBodyPartsState() {
+      const makePart = (id) => ({
+        id,
+        hp: 100,
+        maxHp: 100,
+        destroyed: false,
+        powerBonus: 0,
+        dmgBonus: 0,
+        dmgReduction: 0,
+        confusionChanceBonus: 0,
+        sanityGainBonus: 0,
+        blessings: []
+      });
+      return {
+        head: makePart('head'),
+        torso: makePart('torso'),
+        arm: makePart('arm'),
+        leg: makePart('leg')
+      };
+    }
+
+    function initPlayer(charId) {
+      const tpl = CHARACTER_TEMPLATES[charId];
+      state.selectedCharId = charId;
+      state.player = {
+        characterId: charId,
+        name: tpl.name,
+        icon: tpl.icon,
+        hp: tpl.maxHp,
+        maxHp: tpl.maxHp,
+        sanity: 0,
+        basePower: tpl.basePower,
+        speed: tpl.speed,
+        evasion: tpl.evasion,
+        burn: 0,
+        bleed: 0,
+        paralysis: 0,
+        confusion: false,
+        panic: false,
+        bodyParts: createBodyPartsState(),
+        gear: {
+          powerBonus: 0,
+          burnOnHit: tpl.id === 'arsonist' ? 3 : 0,
+          bleedOnHit: tpl.id === 'psycho' ? 3 : 0,
+          paralyzeChance: tpl.id === 'lightning' ? 55 : 0,
+          paralyzeStacks: tpl.id === 'lightning' ? 2 : 0,
+          burnBonusDmg: 0,
+          items: []
+        }
+      };
+    }
+
+    function spawnEnemyForFloor(floorNum) {
+      const tpl = ENEMY_TEMPLATES.find((e) => e.floor === floorNum) || ENEMY_TEMPLATES[ENEMY_TEMPLATES.length - 1];
+      const enemy = {
+        id: tpl.id,
+        floor: tpl.floor,
+        name: tpl.name,
+        type: tpl.type,
+        typeLabel: tpl.typeLabel,
+        icon: tpl.icon,
+        hasBodyParts: tpl.hasBodyParts,
+        hp: tpl.maxHp,
+        maxHp: tpl.maxHp,
+        sanity: tpl.sanity,
+        powerMin: tpl.powerMin,
+        powerMax: tpl.powerMax,
+        speed: tpl.speed,
+        evasion: tpl.evasion,
+        burn: 0,
+        bleed: 0,
+        paralysis: 0,
+        confusion: false,
+        panic: false,
+        bodyParts: tpl.hasBodyParts ? createBodyPartsState() : null,
+        desc: tpl.desc
+      };
+
+      // Pick first non-destroyed body part if available
+      if (enemy.hasBodyParts) {
+        state.selectedTargetPart = 'torso';
+      }
+
+      state.enemy = enemy;
+      addLog(`[${floorNum}층] ${enemy.name} (${enemy.typeLabel}) 조우! 합을 준비하세요.`, 'danger');
+    }
+
+    function startNewRun(charId) {
+      initPlayer(charId);
+      state.floor = 1;
+      state.allies = [];
+      state.logs = [];
+      state.clashSummary = null;
+      state.phase = 'combat';
+      addLog(`${state.player.name}(으)로 던전에 진입했습니다.`, 'win');
+      spawnEnemyForFloor(1);
+      render();
+    }
+
+    // Status helpers
+    function updateMentalStates(unit) {
+      if (!unit) return;
+      if (unit.sanity <= -45) {
+        unit.panic = true;
+        unit.confusion = true;
+      } else {
+        unit.panic = false;
+        if (unit.sanity > -25 && Math.random() < 0.35) {
+          unit.confusion = false;
+        }
+      }
+    }
+
+    function getEnemyPowerMod(enemy) {
+      let mod = 0;
+      if (enemy.hasBodyParts && enemy.bodyParts) {
+        const arm = enemy.bodyParts.arm;
+        if (arm.destroyed) mod -= 5;
+        else if (arm.hp < arm.maxHp) mod -= 2;
+      }
+      if (enemy.paralysis > 0) mod -= 2;
+      return mod;
+    }
+
+    function getEnemyDamageMultiplier(enemy) {
+      let mult = 1.0;
+      if (enemy.hasBodyParts && enemy.bodyParts) {
+        const arm = enemy.bodyParts.arm;
+        if (arm.destroyed) mult *= 0.55;
+        else if (arm.hp < arm.maxHp) mult *= 0.8;
+      }
+      // 화상(Burn) increases negative probability / erratic behavior
+      if (enemy.burn >= 5) {
+        mult *= 0.9;
+      }
+      return Math.max(0.25, mult);
+    }
+
+    function getEnemyEffectiveSpeed(enemy) {
+      let spd = enemy.speed;
+      if (enemy.hasBodyParts && enemy.bodyParts) {
+        const leg = enemy.bodyParts.leg;
+        if (leg.destroyed) spd -= 5;
+        else if (leg.hp < leg.maxHp) spd -= 2;
+      }
+      if (enemy.paralysis > 0) {
+        spd -= enemy.paralysis * 2;
+      }
+      return Math.max(1, spd);
+    }
+
+    function getEnemyEffectiveEvasion(enemy) {
+      let eva = enemy.evasion;
+      if (enemy.hasBodyParts && enemy.bodyParts) {
+        const leg = enemy.bodyParts.leg;
+        if (leg.destroyed) eva -= 12;
+        else if (leg.hp < leg.maxHp) eva -= 5;
+      }
+      if (enemy.burn > 0) {
+        eva -= Math.min(12, enemy.burn * 2);
+      }
+      return Math.max(0, eva);
+    }
+
+    function getPlayerClashPower(partId) {
+      const p = state.player;
+      const part = p.bodyParts[partId] || p.bodyParts.torso;
+      let power = p.basePower + p.gear.powerBonus + part.powerBonus;
+      if (p.panic) power -= 3;
+      if (p.paralysis > 0) power -= 2;
+      return Math.max(3, power + randInt(-2, 4));
+    }
+
+    function getEnemyClashPower(enemy) {
+      const base = randInt(enemy.powerMin, enemy.powerMax) + getEnemyPowerMod(enemy);
+      return Math.max(2, base);
+    }
+
+    // Check if enemy can be captured or submitted
+    function getCaptureEligibility(enemy) {
+      if (!enemy || enemy.hp <= 0) return { canAttempt: false, mode: null, chance: 0, label: '불가' };
+      const hpPct = (enemy.hp / enemy.maxHp) * 100;
+      const isSubmission = enemy.sanity <= -35 && hpPct <= 15;
+      const isStandardCapture = hpPct <= 20 && enemy.sanity <= -25;
+
+      if (enemy.type === 'final_boss') {
+        if (isSubmission) {
+          return {
+            canAttempt: true,
+            mode: 'submission',
+            chance: 68,
+            label: '굴복 포획 가능 (최종 보스 · 68%)'
+          };
+        }
+        return {
+          canAttempt: false,
+          mode: null,
+          chance: 0,
+          label: '최종 보스는 굴복 조건(정신력 -35 이하 & HP 15% 이하) 필요'
+        };
+      }
+
+      if (isSubmission) {
+        return {
+          canAttempt: true,
+          mode: 'submission',
+          chance: 88,
+          label: '굴복 포획 가능! (확률 88%)'
+        };
+      }
+      if (isStandardCapture) {
+        return {
+          canAttempt: true,
+          mode: 'capture',
+          chance: 65,
+          label: '포획 가능! (확률 65%)'
+        };
+      }
+
+      return {
+        canAttempt: false,
+        mode: null,
+        chance: 0,
+        label: '조건 미달 (체력 20%↓ & 정신력 -25↓ 또는 굴복)'
+      };
+    }
+
+    // Apply damage to enemy & targeted body part
+    function dealDamageToEnemy(rawDmg, targetPartId, sourceLabel = '공격') {
+      const enemy = state.enemy;
+      if (!enemy || enemy.hp <= 0) return { dealt: 0, partDestroyed: false, instantKill: false };
+
+      let finalDmg = Math.max(1, Math.round(rawDmg));
+      if (enemy.burn > 0 && state.player.gear.burnBonusDmg > 0) {
+        finalDmg = Math.round(finalDmg * (1 + state.player.gear.burnBonusDmg));
+      }
+
+      // Evasion check (reduced if enemy has burn or leg damage)
+      const eva = getEnemyEffectiveEvasion(enemy);
+      if (eva > 0 && Math.random() * 100 < eva) {
+        addLog(`${enemy.name}이(가) ${sourceLabel}을(를) 회피했습니다! (회피율 ${eva}%)`, 'info');
+        return { dealt: 0, partDestroyed: false, instantKill: false, evaded: true };
+      }
+
+      enemy.hp = Math.max(0, enemy.hp - finalDmg);
+      let partDestroyed = false;
+      let instantKill = false;
+
+      if (enemy.hasBodyParts && enemy.bodyParts) {
+        const pId = enemy.bodyParts[targetPartId] ? targetPartId : 'torso';
+        const part = enemy.bodyParts[pId];
+        const pMeta = BODY_PART_META[pId];
+
+        if (!part.destroyed) {
+          const partDmg = Math.max(12, Math.round(finalDmg * 1.45));
+          part.hp = Math.max(0, part.hp - partDmg);
+
+          // Head hit -> chance to inflict 혼란 (disobey / confusion)
+          if (pId === 'head') {
+            const extraConf = state.player.bodyParts.head.confusionChanceBonus || 0;
+            const confChance = 40 + extraConf + enemy.burn * 3;
+            if (Math.random() * 100 < confChance) {
+              enemy.confusion = true;
+              enemy.sanity -= 6;
+              addLog(`💥 [머리 타격] ${enemy.name}에게 [혼란] 상태 부여! (확률 ${Math.min(95, confChance)}%)`, 'status');
+            }
+          }
+
+          if (part.hp <= 0) {
+            part.destroyed = true;
+            partDestroyed = true;
+            addLog(`🩸 [${pMeta.name} 파괴!] ${enemy.name}의 ${pMeta.name}이(가) 산산조각 났습니다! (${pMeta.shortRule})`, 'danger');
+
+            if (pId === 'torso' || pId === 'head') {
+              instantKill = true;
+              enemy.hp = 0;
+              addLog(`☠️ [${pMeta.name} 파괴 즉사] ${enemy.name}이(가) 치명상을 입고 쓰러졌습니다!`, 'win');
+            }
+          }
+        }
+      }
+
+      addLog(`⚔️ ${sourceLabel} → ${enemy.name}에게 ${finalDmg} 피해! (남은 HP: ${enemy.hp}/${enemy.maxHp})`, 'win');
+      return { dealt: finalDmg, partDestroyed, instantKill, evaded: false };
+    }
+
+    // Apply status effects on successful hit
+    function applyHitStatuses(targetPartId) {
+      const p = state.player;
+      const e = state.enemy;
+      if (!e || e.hp <= 0) return;
+
+      // Burn from character / gear
+      let burnAdded = p.gear.burnOnHit || 0;
+      if (burnAdded > 0) {
+        e.burn += burnAdded;
+        e.sanity -= 2;
+        addLog(`🔥 [화상] ${e.name}에게 화상 +${burnAdded} 부여 (총 화상: ${e.burn})`, 'status');
+      }
+
+      // Psycho character bleed + sanity pressure
+      if (p.characterId === 'psycho') {
+        e.bleed += 3;
+        e.sanity -= 6;
+        addLog(`🩸 [싸이코] ${e.name}에게 출혈 +3 및 정신력 -6 압박!`, 'status');
+      }
+
+      // Gear bleed
+      if (p.gear.bleedOnHit > 0) {
+        e.bleed += p.gear.bleedOnHit;
+        addLog(`🩸 [출혈] ${e.name}에게 출혈 +${p.gear.bleedOnHit} 부여 (총 출혈: ${e.bleed})`, 'status');
+      }
+
+      // Lightning character / gear paralysis
+      const paraChance = (p.characterId === 'lightning' ? 55 : 0) + (p.gear.paralyzeChance || 0);
+      if (paraChance > 0 && Math.random() * 100 < paraChance) {
+        const stacks = Math.max(2, p.gear.paralyzeStacks || 2);
+        e.paralysis += stacks;
+        addLog(`⚡ [마비] ${e.name}에게 마비 +${stacks} 부여! (행동 불능 확률 및 속도 감소)`, 'status');
+      }
+
+      // Arsonist Explosion (폭발) when burn >= 6
+      if (p.characterId === 'arsonist' && e.burn >= 6 && e.hp > 0) {
+        const consumedBurn = e.burn;
+        const boomDmg = 24 + consumedBurn * 4;
+        e.burn = 0;
+        e.hp = Math.max(0, e.hp - boomDmg);
+        e.sanity -= 10;
+        addLog(`💥🔥 [폭발 발동!] 화상 ${consumedBurn} 스택을 소모해 ${e.name}에게 ${boomDmg} 폭발 피해!`, 'danger');
+
+        if (e.hasBodyParts && e.bodyParts && e.hp > 0) {
+          const part = e.bodyParts[targetPartId] || e.bodyParts.torso;
+          if (!part.destroyed && Math.random() < 0.65) {
+            part.hp = 0;
+            part.destroyed = true;
+            const pMeta = BODY_PART_META[part.id];
+            addLog(`🔥💥 [폭발 신체 파괴] 폭발 여파로 ${e.name}의 [${pMeta.name}]이(가) 파괴되었습니다!`, 'danger');
+            if (part.id === 'torso' || part.id === 'head') {
+              e.hp = 0;
+              addLog(`☠️ [${pMeta.name} 파괴 즉사] ${e.name}이(가) 폭발로 즉사했습니다!`, 'win');
+            }
+          }
+        }
+      }
+
+      updateMentalStates(e);
+    }
+
+    // End-of-turn status damage (Burn, Bleed, Paralysis) on enemy
+    function processEnemyTurnStatuses() {
+      const e = state.enemy;
+      if (!e || e.hp <= 0) return;
+
+      // Burn increases negative probability (higher chance of misfire / self-stumble)
+      if (e.burn > 0) {
+        const burnDmg = Math.max(3, Math.round(e.burn * 2.2));
+        e.hp = Math.max(0, e.hp - burnDmg);
+        addLog(`🔥 [화상 지속] ${e.name}이(가) 화상으로 ${burnDmg} 피해 (남은 화상: ${e.burn})`, 'status');
+        e.burn = Math.max(0, e.burn - 1);
+      }
+
+      // Bleed deals continuous damage
+      if (e.bleed > 0 && e.hp > 0) {
+        const bleedDmg = Math.max(4, Math.round(e.bleed * 2.5));
+        e.hp = Math.max(0, e.hp - bleedDmg);
+        addLog(`🩸 [출혈 지속] ${e.name}이(가) 출혈로 ${bleedDmg} 피해 (남은 출혈: ${e.bleed})`, 'status');
+        e.bleed = Math.max(0, e.bleed - 1);
+      }
+
+      // Paralysis check for action failure (행동 불능)
+      let immobilized = false;
+      if (e.paralysis > 0 && e.hp > 0) {
+        const failChance = Math.min(80, e.paralysis * 22);
+        if (Math.random() * 100 < failChance) {
+          immobilized = true;
+          addLog(`⚡ [마비 행동 불능] ${e.name}이(가) 마비로 인해 움직이지 못했습니다! (확률 ${failChance}%)`, 'status');
+        }
+        e.paralysis = Math.max(0, e.paralysis - 1);
+      }
+
+      return immobilized;
+    }
+
+    // Enemy attacks player or an ally when losing clash or taking turn
+    function enemyStrikePlayer(customPower = null) {
+      const p = state.player;
+      const e = state.enemy;
+      if (!p || !e || e.hp <= 0 || p.hp <= 0) return;
+
+      // Player evasion check
+      const evasionChance = p.evasion + (p.panic ? -8 : 0);
+      if (evasionChance > 0 && Math.random() * 100 < evasionChance) {
+        addLog(`💨 ${p.name}이(가) ${e.name}의 공격을 회피했습니다!`, 'win');
+        return;
+      }
+
+      const rawAtk = customPower !== null ? customPower : randInt(e.powerMin, e.powerMax);
+      const torsoPart = p.bodyParts.torso;
+      const dmgMult = getEnemyDamageMultiplier(e) * (1 - torsoPart.dmgReduction);
+      const dmg = Math.max(2, Math.round(rawAtk * dmgMult));
+
+      p.hp = Math.max(0, p.hp - dmg);
+      // Fear / Sanity loss when hit by enemy
+      const sanityLoss = e.type === 'final_boss' ? 8 : 5;
+      p.sanity = Math.max(-70, p.sanity - sanityLoss);
+      updateMentalStates(p);
+      state.animTarget = 'player';
+
+      addLog(`💢 ${e.name}의 공격! ${p.name}이(가) ${dmg} 피해, 정신력 ${-sanityLoss} (HP ${p.hp}/${p.maxHp}, 정신력 ${p.sanity})`, 'lose');
+      if (p.panic) {
+        addLog(`😱 [패닉!] ${p.name}의 정신력이 -45 이하로 떨어져 패닉 상태에 빠졌습니다!`, 'danger');
+      }
+    }
+
+    // Ally turn actions: disobedience (패닉/혼란), betrayal (중간보스), or normal-monster high sanity attack
+    function processAlliesTurn() {
+      const e = state.enemy;
+      const p = state.player;
+      if (!e || e.hp <= 0 || p.hp <= 0 || state.allies.length === 0) return;
+
+      for (let i = state.allies.length - 1; i >= 0; i--) {
+        const ally = state.allies[i];
+        if (!ally || ally.hp <= 0) {
+          state.allies.splice(i, 1);
+          continue;
+        }
+        if (e.hp <= 0) break;
+
+        updateMentalStates(ally);
+
+        // 1. 일반 몬스터 동료: 정신력이 높아지면(>= 20) 동료를 공격!
+        if (ally.type === 'normal' && ally.sanity >= 20) {
+          const hitAlly = state.allies.find((_, idx) => idx !== i && state.allies[idx].hp > 0);
+          const strayDmg = Math.max(5, Math.round(ally.power * 0.8));
+          if (hitAlly) {
+            hitAlly.hp = Math.max(0, hitAlly.hp - strayDmg);
+            addLog(`⚠️ [폭주 · 정신력 ${ally.sanity}] 일반 몬스터 동료 ${ally.name}이(가) 정신이 고양되어 동료 ${hitAlly.name}을(를) 공격! (${strayDmg} 피해)`, 'danger');
+          } else {
+            p.hp = Math.max(0, p.hp - strayDmg);
+            addLog(`⚠️ [폭주 · 정신력 ${ally.sanity}] 일반 몬스터 동료 ${ally.name}이(가) ${p.name}을(를) 공격! (${strayDmg} 피해)`, 'danger');
+          }
+          continue;
+        }
+
+        // 2. 중간 보스 동료: 일정 체력(<= 30%) 이하 또는 정신력(<= -30) 이하 시 배신!
+        if (ally.type === 'mid_boss' && !ally.betrayed && (ally.hp <= ally.maxHp * 0.3 || ally.sanity <= -30)) {
+          ally.betrayed = true;
+          const betrayDmg = Math.max(10, Math.round(ally.power * 1.1));
+          p.hp = Math.max(0, p.hp - betrayDmg);
+          addLog(`🗡️ [배신!] 중간 보스 동료 ${ally.name}이(가) 한계를 넘어 배신하고 ${p.name}을(를) 공격했습니다! (${betrayDmg} 피해)`, 'danger');
+          state.allies.splice(i, 1);
+          continue;
+        }
+
+        // 3. 최종 보스 굴복 동료: 굴복 상태로 동료가 된 경우 절대 배신하지 않음 (final_boss skips betrayal checks)
+
+        // 4. 패닉(정신력 <= -45) 또는 혼란 상태 동료는 말을 안 들을 수 있음 (공포 -> 패닉 반영)
+        if (ally.panic || ally.confusion) {
+          const disobeyChance = ally.panic ? 65 : 40;
+          if (Math.random() * 100 < disobeyChance) {
+            addLog(`🌀 [불복종 · ${ally.panic ? '패닉' : '혼란'}] 동료 ${ally.name}(정신력 ${ally.sanity})이(가) 명령을 듣지 않고 멍하니 서 있습니다!`, 'status');
+            ally.sanity += 2;
+            continue;
+          }
+        }
+
+        // Normal monster ally gains slight sanity per turn
+        if (ally.type === 'normal') {
+          ally.sanity += 6;
+        }
+
+        // Ally participates in attacking the enemy (and targeted body part if humanoid/boss)
+        const allyPower = Math.max(4, ally.power + randInt(-2, 3));
+        const res = dealDamageToEnemy(allyPower, state.selectedTargetPart, `동료 ${ally.name}`);
+        if (res.instantKill || e.hp <= 0) {
+          break;
+        }
+      }
+    }
+
+    // Main Clash (합) Action triggered by player
+    function executeClash() {
+      if (state.phase !== 'combat') return;
+      const p = state.player;
+      const e = state.enemy;
+      if (!p || !e || p.hp <= 0 || e.hp <= 0) return;
+
+      state.animTarget = null;
+
+      // Check player paralysis immobilization
+      if (p.paralysis > 0) {
+        const pFailChance = Math.min(70, p.paralysis * 20);
+        if (Math.random() * 100 < pFailChance) {
+          addLog(`⚡ ${p.name}이(가) 마비로 행동 불능! 합을 치지 못했습니다.`, 'lose');
+          p.paralysis = Math.max(0, p.paralysis - 1);
+          enemyStrikePlayer();
+          checkBattleEnd();
+          render();
+          return;
+        }
+        p.paralysis = Math.max(0, p.paralysis - 1);
+      }
+
+      // Check player panic disobedience
+      if (p.panic && Math.random() < 0.45) {
+        addLog(`😱 [패닉] ${p.name}이(가) 공포와 패닉으로 합을 제대로 치지 못하고 흔들립니다!`, 'lose');
+        p.sanity += 3;
+        updateMentalStates(p);
+        enemyStrikePlayer();
+        checkBattleEnd();
+        render();
+        return;
+      }
+
+      const targetPart = e.hasBodyParts ? state.selectedTargetPart : 'torso';
+      let draws = 0;
+      let playerPower = 0;
+      let enemyPower = 0;
+      let outcome = 'draw'; // 'win' | 'lose' | 'draw'
+
+      // 합: equal -> re-clash (비겨서 다시 합 진행), capped at 6 re-clashes
+      while (draws < 6) {
+        playerPower = getPlayerClashPower(targetPart);
+        enemyPower = getEnemyClashPower(e);
+
+        if (playerPower > enemyPower) {
+          outcome = 'win';
+          break;
+        } else if (playerPower < enemyPower) {
+          outcome = 'lose';
+          break;
+        } else {
+          draws += 1;
+          addLog(`⚖️ [합 무승부 · ${draws}회차] 내 합 위력(${playerPower}) == 적 합 위력(${enemyPower}) → 다시 합을 진행합니다!`, 'draw');
+        }
+      }
+
+      if (outcome === 'draw') {
+        addLog(`⚖️ 치열한 합 끝에 비겼습니다! 서로 균형을 유지한 채 턴이 넘어갑니다.`, 'draw');
+        state.clashSummary = {
+          outcome: 'draw',
+          playerPower,
+          enemyPower,
+          draws,
+          partName: e.hasBodyParts ? BODY_PART_META[targetPart].name : '전신'
+        };
+        processAlliesTurn();
+        processEnemyTurnStatuses();
+        checkBattleEnd();
+        render();
+        return;
+      }
+
+      if (outcome === 'win') {
+        const winDmg = Math.max(6, (playerPower - enemyPower) * 4 + p.basePower);
+        state.animTarget = 'enemy';
+        addLog(`🔥 [합 승리!] 내 합 위력(${playerPower}) > 적 합 위력(${enemyPower})! 반격 및 타격 개시!`, 'win');
+
+        // Civilian sanity recovery on clash win
+        if (p.characterId === 'civilian') {
+          p.sanity = Math.min(30, p.sanity + 3);
+        }
+        const headSanityBonus = p.bodyParts.head.sanityGainBonus || 0;
+        if (headSanityBonus > 0) {
+          p.sanity = Math.min(30, p.sanity + headSanityBonus);
+        }
+        updateMentalStates(p);
+
+        const dmgRes = dealDamageToEnemy(winDmg, targetPart, `${p.name}의 합 승리 타격`);
+        if (!dmgRes.evaded && e.hp > 0) {
+          applyHitStatuses(targetPart);
+        }
+
+        state.clashSummary = {
+          outcome: 'win',
+          playerPower,
+          enemyPower,
+          draws,
+          damage: dmgRes.dealt,
+          partName: e.hasBodyParts ? BODY_PART_META[targetPart].name : '전신'
+        };
+
+        // Allies also strike during the turn
+        if (e.hp > 0) {
+          processAlliesTurn();
+        }
+
+        // Enemy status & counter-attack if still alive
+        if (e.hp > 0) {
+          const enemyStunned = processEnemyTurnStatuses();
+          if (!enemyStunned && e.hp > 0) {
+            if (e.confusion && Math.random() < 0.45) {
+              addLog(`🌀 [혼란] ${e.name}이(가) 혼란에 빠져 공격을 헛쳤습니다!`, 'status');
+            } else {
+              enemyStrikePlayer(Math.max(4, enemyPower - 2));
+            }
+          }
+        }
+      } else {
+        // Player loses clash -> take damage from enemy clash
+        state.animTarget = 'player';
+        addLog(`🩸 [합 패배!] 내 합 위력(${playerPower}) < 적 합 위력(${enemyPower})! 적의 합에 밀려 피해를 입습니다.`, 'lose');
+        enemyStrikePlayer(enemyPower);
+
+        state.clashSummary = {
+          outcome: 'lose',
+          playerPower,
+          enemyPower,
+          draws,
+          partName: e.hasBodyParts ? BODY_PART_META[targetPart].name : '전신'
+        };
+
+        if (p.hp > 0 && e.hp > 0) {
+          processAlliesTurn();
+        }
+        if (p.hp > 0 && e.hp > 0) {
+          processEnemyTurnStatuses();
+        }
+      }
+
+      checkBattleEnd();
+      render();
+    }
+
+    // Capture / Submission Action
+    function attemptCapture() {
+      if (state.phase !== 'combat') return;
+      const e = state.enemy;
+      const elig = getCaptureEligibility(e);
+      if (!elig.canAttempt) {
+        showModal('포획 불가', elig.label);
+        return;
+      }
+
+      const roll = Math.random() * 100;
+      const success = roll < elig.chance;
+
+      if (!success) {
+        addLog(`❌ [포획 실패] ${e.name}이(가) 저항하며 포획에서 벗어났습니다! (확률 ${elig.chance}%)`, 'lose');
+        enemyStrikePlayer();
+        checkBattleEnd();
+        render();
+        return;
+      }
+
+      // Build ally from enemy
+      let newHp, newSanity, labelMode;
+      if (elig.mode === 'submission') {
+        // 굴복 상태: 체력 50%, 정신력 -15로 동료 (최종 보스도 굴복 시 동료 가능 & 배신 안 함)
+        newHp = Math.max(1, Math.round(e.maxHp * 0.5));
+        newSanity = -15;
+        labelMode = '굴복 동료';
+      } else {
+        // 일반 포획: 체력 70%, 정신력 0으로 동료
+        newHp = Math.max(1, Math.round(e.maxHp * 0.7));
+        newSanity = 0;
+        labelMode = '포획 동료';
+      }
+
+      const ally = {
+        id: `${e.id}-${Date.now()}`,
+        name: e.name,
+        icon: e.icon,
+        type: e.type,
+        typeLabel: e.typeLabel,
+        mode: elig.mode,
+        hp: newHp,
+        maxHp: e.maxHp,
+        sanity: newSanity,
+        power: Math.max(8, Math.round((e.powerMin + e.powerMax) / 2)),
+        hasBodyParts: e.hasBodyParts,
+        confusion: false,
+        panic: false,
+        betrayed: false
+      };
+
+      state.allies.push(ally);
+      addLog(`✨ [${labelMode} 성공!] ${e.name}이(가) 동료로 합류했습니다! (HP ${newHp}/${e.maxHp}, 정신력 ${newSanity})`, 'capture');
+
+      // Advance floor or reward
+      advanceAfterEnemyCleared(true);
+      render();
+    }
+
+    function advanceAfterEnemyCleared(wasCaptured = false) {
+      if (state.player.hp <= 0) {
+        state.phase = 'gameover';
+        return;
+      }
+
+      if (state.floor >= ENEMY_TEMPLATES.length) {
+        state.phase = 'victory';
+        addLog(`🏆 최종 보스 ${state.enemy.name}을(를) 제압하고 던전을 정복했습니다!`, 'win');
+        return;
+      }
+
+      // Present 3 cards (가호 or 장비) after defeating/capturing an enemy
+      const shuffled = [...CARD_POOL].sort(() => Math.random() - 0.5);
+      state.rewardCards = shuffled.slice(0, 3);
+      state.phase = 'card_reward';
+      if (!wasCaptured) {
+        addLog(`🎁 ${state.enemy.name} 처치 보상! 가호 또는 장비 카드 1장을 선택하세요.`, 'win');
+      }
+    }
+
+    function selectRewardCard(cardId) {
+      if (state.phase !== 'card_reward') return;
+      const card = state.rewardCards.find((c) => c.id === cardId);
+      const p = state.player;
+      if (!card || !p) return;
+
+      if (card.kind === 'blessing') {
+        const part = p.bodyParts[card.targetPart] || p.bodyParts.torso;
+        const pMeta = BODY_PART_META[part.id];
+        card.applyPart(part, p);
+        addLog(`✨ [가호 획득] [${pMeta.name}]에 '${card.name}' 부여! (${card.desc})`, 'capture');
+      } else if (card.kind === 'gear') {
+        card.applyGear(p);
+        addLog(`⚔️ [장비 획득] '${card.name}' 장착! (${card.desc})`, 'capture');
+      }
+
+      // Slight recovery between floors
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.15));
+      state.floor += 1;
+      state.phase = 'combat';
+      spawnEnemyForFloor(state.floor);
+      render();
+    }
+
+    function checkBattleEnd() {
+      if (state.player.hp <= 0) {
+        state.player.hp = 0;
+        state.phase = 'gameover';
+        addLog(`💀 ${state.player.name}이(가) 쓰러졌습니다. 던전이 당신을 삼켰습니다...`, 'danger');
+        return;
+      }
+      if (state.enemy && state.enemy.hp <= 0) {
+        state.enemy.hp = 0;
+        advanceAfterEnemyCleared(false);
+      }
+    }
+
+    // Modal helper (replaces alert/confirm)
+    function showModal(title, message) {
+      const root = document.getElementById('modal-root');
+      root.innerHTML = `
+        <div class="dark-panel-gold max-w-md w-full rounded-2xl p-6 text-center space-y-4">
+          <h3 class="text-xl font-bold text-amber-300">${escapeHtml(title)}</h3>
+          <p class="text-sm text-stone-300 leading-relaxed">${escapeHtml(message)}</p>
+          <button id="modal-close-btn" class="rpg-btn w-full py-2.5 px-4 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold text-sm">
+            확인
+          </button>
+        </div>
+      `;
+      root.classList.remove('hidden');
+      root.classList.add('flex');
+      document.getElementById('modal-close-btn').addEventListener('click', () => {
+        root.classList.add('hidden');
+        root.classList.remove('flex');
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // Rendering Functions
+    function renderCharSelection() {
+      const cardsHtml = Object.values(CHARACTER_TEMPLATES)
+        .map((c) => {
+          const isSelected = state.selectedCharId === c.id;
+          return `
+            <div class="dark-panel rounded-2xl p-5 flex flex-col justify-between transition-all ${
+              isSelected ? 'ring-2 ring-amber-400 border-amber-400/60' : 'hover:border-amber-400/35'
+            }">
+              <div class="space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex items-center gap-3">
+                    <span class="text-3xl w-12 h-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center">${c.icon}</span>
+                    <div>
+                      <h3 class="text-lg font-black text-white">${c.name}</h3>
+                      <span class="inline-block text-xs px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/30 font-medium">${c.badge}</span>
+                    </div>
+                  </div>
+                </div>
+                <p class="text-sm text-stone-300 leading-relaxed">${c.summary}</p>
+                <div class="grid grid-cols-3 gap-2 pt-1 text-center font-mono-num text-xs">
+                  <div class="bg-black/35 rounded-lg p-2 border border-white/5">
+                    <div class="text-stone-400">체력</div>
+                    <div class="text-emerald-300 font-bold text-sm">${c.maxHp}</div>
+                  </div>
+                  <div class="bg-black/35 rounded-lg p-2 border border-white/5">
+                    <div class="text-stone-400">합 위력</div>
+                    <div class="text-amber-300 font-bold text-sm">${c.basePower}</div>
+                  </div>
+                  <div class="bg-black/35 rounded-lg p-2 border border-white/5">
+                    <div class="text-stone-400">속도/회피</div>
+                    <div class="text-sky-300 font-bold text-sm">${c.speed}/${c.evasion}%</div>
+                  </div>
+                </div>
+                <ul class="space-y-1.5 pt-2 border-t border-white/10 text-xs text-stone-300">
+                  ${c.passives.map((pt) => `<li class="flex items-start gap-1.5"><span class="text-amber-400">▸</span><span>${pt}</span></li>`).join('')}
+                </ul>
+              </div>
+              <button data-select-char="${c.id}" class="rpg-btn mt-5 w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-600/80 to-red-700/80 hover:from-amber-500 hover:to-red-600 border border-amber-300/40 text-white font-bold text-sm shadow-lg">
+                ${c.name}(으)로 던전 입장
+              </button>
+            </div>
+          `;
+        })
+        .join('');
+
+      return `
+        <header class="dark-panel-gold rounded-2xl p-5 sm:p-7 text-center space-y-2">
+          <p class="text-xs uppercase tracking-[0.25em] text-amber-400/90 font-mono-num">DARK FANTASY CLASH ROGUELIKE</p>
+          <h1 class="font-display text-2xl sm:text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-amber-400 to-red-400">
+            던전 합(合) 로그라이크
+          </h1>
+          <p class="text-sm text-stone-300 max-w-3xl mx-auto leading-relaxed">
+            합 위력을 겨루고, 인간형 적의 <strong class="text-amber-300">머리·몸통·팔·다리</strong>를 지정 타격하며, 약화된 적을 <strong class="text-purple-300">포획</strong> 또는 <strong class="text-rose-300">굴복</strong>시켜 동료로 부리세요.
+          </p>
+        </header>
+
+        <section class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+          ${cardsHtml}
+        </section>
+
+        <section class="dark-panel rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-stone-300">
+          <div class="space-y-1">
+            <h4 class="font-bold text-amber-300 text-sm">⚖️ 합(合) & 상태이상 규칙</h4>
+            <p>내 합 위력이 높으면 승리해 타격, 같으면 비겨서 재합, 낮으면 피해를 입습니다. <strong>화상</strong>은 피해와 부정적 확률 증가, <strong>마비</strong>는 행동 불능과 속도 하락, <strong>출혈</strong>은 지속 피해를 줍니다.</p>
+          </div>
+          <div class="space-y-1">
+            <h4 class="font-bold text-rose-300 text-sm">🦴 신체 부위 지정 공격</h4>
+            <p>인간형·보스는 부위 지정이 가능합니다. <strong>팔</strong>은 딜 감소, <strong>다리</strong>는 속도·회피 감소, <strong>머리</strong>는 혼란 부여 및 파괴 시 즉사, <strong>몸통</strong>은 파괴 시 즉사합니다.</p>
+          </div>
+          <div class="space-y-1">
+            <h4 class="font-bold text-purple-300 text-sm">⛓️ 포획 · 굴복 · 배신</h4>
+            <p>HP 20%↓ & 정신력 -25↓ 포획(HP 70%, 정신력 0). 정신력 -35↓ & HP 15%↓ <strong>굴복</strong>(HP 50%, 정신력 -15). 정신력 -45↓ <strong>패닉</strong> 시 불복종 확률이 생깁니다.</p>
+          </div>
+        </section>
+      `;
+    }
+
+    function renderStatusBadges(unit) {
+      const badges = [];
+      if (unit.burn > 0) badges.push(`<span class="px-2 py-0.5 rounded bg-orange-500/20 border border-orange-400/40 text-orange-300 text-xs font-mono-num">🔥 화상 ${unit.burn}</span>`);
+      if (unit.bleed > 0) badges.push(`<span class="px-2 py-0.5 rounded bg-red-500/20 border border-red-400/40 text-red-300 text-xs font-mono-num">🩸 출혈 ${unit.bleed}</span>`);
+      if (unit.paralysis > 0) badges.push(`<span class="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-300 text-xs font-mono-num">⚡ 마비 ${unit.paralysis}</span>`);
+      if (unit.confusion) badges.push(`<span class="px-2 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 text-purple-300 text-xs">🌀 혼란</span>`);
+      if (unit.panic) badges.push(`<span class="px-2 py-0.5 rounded bg-rose-600/30 border border-rose-400/50 text-rose-200 text-xs font-bold">😱 패닉</span>`);
+      if (badges.length === 0) return `<span class="text-xs text-stone-500">상태이상 없음</span>`;
+      return `<div class="flex flex-wrap gap-1.5">${badges.join('')}</div>`;
+    }
+
+    function renderCombatScreen() {
+      const p = state.player;
+      const e = state.enemy;
+      const hpPct = Math.max(0, Math.min(100, Math.round((p.hp / p.maxHp) * 100)));
+      const eHpPct = Math.max(0, Math.min(100, Math.round((e.hp / e.maxHp) * 100)));
+      const captureInfo = getCaptureEligibility(e);
+
+      const bodyPartsHtml = e.hasBodyParts && e.bodyParts
+        ? `
+          <div class="mt-3 pt-3 border-t border-white/10 space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-amber-300">🎯 신체 부위 지정 공격 (인간형/보스)</span>
+              <span class="text-stone-400">머리·몸통 파괴 시 즉사</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              ${BODY_PART_ORDER.map((partKey) => {
+                const part = e.bodyParts[partKey];
+                const meta = BODY_PART_META[partKey];
+                const selected = state.selectedTargetPart === partKey;
+                const partPct = Math.max(0, Math.round((part.hp / part.maxHp) * 100));
+                return `
+                  <button data-select-part="${partKey}" ${part.destroyed ? 'disabled' : ''} class="rpg-btn text-left rounded-xl p-2.5 border transition ${
+                    part.destroyed
+                      ? 'bg-red-950/30 border-red-900/40 opacity-50'
+                      : selected
+                        ? 'bg-amber-500/20 border-amber-400 ring-1 ring-amber-400'
+                        : 'bg-black/35 border-white/10 hover:border-amber-400/40'
+                  }">
+                    <div class="flex items-center justify-between text-xs font-bold">
+                      <span>${meta.icon} ${meta.name}</span>
+                      <span class="font-mono-num ${part.destroyed ? 'text-red-400' : 'text-stone-300'}">${part.destroyed ? '파괴됨' : `${partPct}%`}</span>
+                    </div>
+                    <div class="text-[11px] text-stone-400 mt-1 leading-snug">${meta.shortRule}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `
+        : `
+          <div class="mt-3 pt-3 border-t border-white/10 text-xs text-stone-400 flex items-center justify-between">
+            <span>🫧 일반 몬스터는 신체 부위가 없습니다.</span>
+            <span>정신력 20↑ 동료는 폭주 주의!</span>
+          </div>
+        `;
+
+      const alliesHtml = state.allies.length
+        ? state.allies
+            .map((a) => {
+              const aHpPct = Math.max(0, Math.round((a.hp / a.maxHp) * 100));
+              let specialNote = '';
+              if (a.type === 'normal') specialNote = `정신력 ${a.sanity} (20↑ 시 동료 공격)`;
+              else if (a.type === 'mid_boss') specialNote = `정신력 ${a.sanity} (HP 30%↓·정신력 -30↓ 배신 주의)`;
+              else if (a.type === 'final_boss') specialNote = `굴복 동료 (배신 안 함 · 정신력 ${a.sanity})`;
+              else specialNote = `정신력 ${a.sanity}`;
+
+              return `
+                <div class="bg-black/35 border border-purple-400/25 rounded-xl p-2.5 flex flex-col gap-1.5">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="font-bold text-purple-200">${a.icon} ${a.name} <span class="text-[11px] text-purple-400">(${a.mode === 'submission' ? '굴복' : '포획'})</span></span>
+                    <span class="font-mono-num text-emerald-300">HP ${a.hp}/${a.maxHp}</span>
+                  </div>
+                  <div class="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+                    <div class="h-full bg-purple-400" style="width:${aHpPct}%"></div>
+                  </div>
+                  <div class="text-[11px] text-stone-400">${specialNote}</div>
+                </div>
+              `;
+            })
+            .join('')
+        : `<p class="text-xs text-stone-500">아직 합류한 동료가 없습니다. 적 체력 20%↓ & 정신력 -25↓(또는 굴복 조건) 시 포획을 시도하세요.</p>`;
+
+      const clashBanner = state.clashSummary
+        ? `
+          <div class="rounded-xl p-3 border text-xs sm:text-sm flex flex-wrap items-center justify-between gap-2 ${
+            state.clashSummary.outcome === 'win'
+              ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
+              : state.clashSummary.outcome === 'lose'
+                ? 'bg-red-950/40 border-red-500/40 text-red-200'
+                : 'bg-amber-950/30 border-amber-500/30 text-amber-200'
+          }">
+            <div class="font-bold">
+              ${
+                state.clashSummary.outcome === 'win'
+                  ? `⚔️ 직전 합 승리! (${state.clashSummary.partName} 타격 · 피해 ${state.clashSummary.damage || 0})`
+                  : state.clashSummary.outcome === 'lose'
+                    ? `🩸 직전 합 패배! 적의 합 위력에 밀렸습니다.`
+                    : `⚖️ 직전 합 비김 (${state.clashSummary.draws}회 재합)`
+              }
+            </div>
+            <div class="font-mono-num text-xs opacity-90">
+              내 합 위력 <span class="font-bold">${state.clashSummary.playerPower}</span> vs 적 합 위력 <span class="font-bold">${state.clashSummary.enemyPower}</span>
+            </div>
+          </div>
+        `
+        : '';
+
+      const playerPartsBadges = BODY_PART_ORDER.map((k) => {
+        const bp = p.bodyParts[k];
+        const meta = BODY_PART_META[k];
+        const bCount = bp.blessings.length;
+        return `<span class="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[11px] text-stone-300">${meta.icon} ${meta.name}${bCount ? ` · 가호 ${bCount}` : ''}</span>`;
+      }).join('');
+
+      const logsHtml = state.logs
+        .map((l) => {
+          const colorMap = {
+            win: 'text-emerald-300',
+            lose: 'text-rose-300',
+            draw: 'text-amber-200',
+            status: 'text-sky-300',
+            capture: 'text-purple-300 font-medium',
+            danger: 'text-red-400 font-medium',
+            info: 'text-stone-300'
+          };
+          return `
+            <div class="text-xs leading-relaxed py-1 border-b border-white/5 last:border-b-0 flex items-start gap-2">
+              <span class="font-mono-num text-[11px] text-stone-500 shrink-0">${l.time}</span>
+              <span class="${colorMap[l.type] || 'text-stone-300'}">${escapeHtml(l.text)}</span>
+            </div>
+          `;
+        })
+        .join('');
+
+      return `
+        <!-- Top Dungeon Status Bar -->
+        <div class="dark-panel-gold rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <span class="px-3 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 font-mono-num text-xs font-bold text-amber-300">
+              FLOOR ${state.floor} / ${ENEMY_TEMPLATES.length}
+            </span>
+            <h2 class="font-display font-bold text-base sm:text-lg text-white">던전 합(合) 로그라이크</h2>
+          </div>
+          <button id="restart-run-btn" class="rpg-btn px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-xs text-stone-300">
+            캐릭터 다시 선택
+          </button>
+        </div>
+
+        <!-- Main Combat Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <!-- Left: Player & Allies (5 cols) -->
+          <div class="lg:col-span-5 space-y-4">
+            <div class="dark-panel rounded-2xl p-4 sm:p-5 space-y-3 ${state.animTarget === 'player' ? 'anim-hit' : ''}">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-3">
+                  <span class="text-3xl w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-400/30 flex items-center justify-center">${p.icon}</span>
+                  <div>
+                    <div class="font-black text-lg text-white">${p.name}</div>
+                    <div class="text-xs text-stone-400 font-mono-num">기본 위력 ${p.basePower} · 속도 ${p.speed} · 회피 ${p.evasion}%</div>
+                  </div>
+                </div>
+                <div class="text-right font-mono-num">
+                  <div class="text-xs text-stone-400">정신력</div>
+                  <div class="text-base font-bold ${p.sanity <= -45 ? 'text-rose-400' : p.sanity < 0 ? 'text-amber-300' : 'text-emerald-300'}">${p.sanity}</div>
+                </div>
+              </div>
+
+              <!-- HP Bar -->
+              <div class="space-y-1">
+                <div class="flex justify-between text-xs font-mono-num">
+                  <span class="text-stone-400">체력 (HP)</span>
+                  <span class="text-emerald-300 font-bold">${p.hp} / ${p.maxHp} (${hpPct}%)</span>
+                </div>
+                <div class="w-full h-2.5 bg-black/50 rounded-full overflow-hidden border border-white/10">
+                  <div class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300" style="width:${hpPct}%"></div>
+                </div>
+              </div>
+
+              ${renderStatusBadges(p)}
+
+              <div class="pt-2 border-t border-white/10 space-y-1.5">
+                <div class="text-[11px] text-stone-400 font-bold">내 신체 부위 & 가호</div>
+                <div class="flex flex-wrap gap-1.5">${playerPartsBadges}</div>
+              </div>
+
+              <div class="pt-2 border-t border-white/10 space-y-1">
+                <div class="text-[11px] text-stone-400 font-bold">장착 중인 장비 키워드</div>
+                <div class="text-xs text-amber-200/90">
+                  ${p.gear.items.length ? p.gear.items.join(' · ') : '<span class="text-stone-500">장착된 장비 없음 (처치 보상으로 획득)</span>'}
+                </div>
+              </div>
+            </div>
+
+            <!-- Allies Roster -->
+            <div class="dark-panel rounded-2xl p-4 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-bold text-purple-300">🤝 동료 부대 (${state.allies.length})</h3>
+                <span class="text-[11px] text-stone-400">합 턴마다 공동 공격</span>
+              </div>
+              <div class="space-y-2 max-h-60 overflow-y-auto pr-1">
+                ${alliesHtml}
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Enemy, Clash Controls & Battle Log (7 cols) -->
+          <div class="lg:col-span-7 space-y-4">
+            <div class="dark-panel-gold rounded-2xl p-4 sm:p-5 space-y-3 ${state.animTarget === 'enemy' ? 'anim-hit' : ''}">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="flex items-center gap-3">
+                  <span class="text-3xl w-12 h-12 rounded-xl bg-red-500/10 border border-red-500/30 flex items-center justify-center">${e.icon}</span>
+                  <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <h3 class="font-black text-lg sm:text-xl text-white">${e.name}</h3>
+                      <span class="text-xs px-2 py-0.5 rounded-full bg-red-500/20 border border-red-400/35 text-red-200">${e.typeLabel}</span>
+                    </div>
+                    <p class="text-xs text-stone-300 mt-0.5">${e.desc}</p>
+                  </div>
+                </div>
+                <div class="text-right font-mono-num">
+                  <div class="text-xs text-stone-400">합 위력 / 정신력</div>
+                  <div class="text-sm font-bold text-amber-300">${e.powerMin}~${e.powerMax} <span class="text-stone-400">|</span> <span class="${e.sanity <= -35 ? 'text-purple-300' : 'text-rose-300'}">${e.sanity}</span></div>
+                </div>
+              </div>
+
+              <!-- Enemy HP Bar -->
+              <div class="space-y-1">
+                <div class="flex justify-between text-xs font-mono-num">
+                  <span class="text-stone-400">적 체력 (HP)</span>
+                  <span class="text-rose-300 font-bold">${e.hp} / ${e.maxHp} (${eHpPct}%)</span>
+                </div>
+                <div class="w-full h-3 bg-black/50 rounded-full overflow-hidden border border-white/10">
+                  <div class="h-full bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 transition-all duration-300" style="width:${eHpPct}%"></div>
+                </div>
+              </div>
+
+              ${renderStatusBadges(e)}
+
+              ${bodyPartsHtml}
+            </div>
+
+            ${clashBanner}
+
+            <!-- Action Buttons -->
+            <div class="dark-panel rounded-2xl p-4 flex flex-col sm:flex-row gap-3">
+              <button id="btn-clash" class="rpg-btn flex-1 py-3.5 px-5 rounded-xl bg-gradient-to-r from-amber-500 to-red-600 hover:from-amber-400 hover:to-red-500 text-stone-950 font-black text-sm sm:text-base shadow-lg flex items-center justify-center gap-2">
+                <span>⚔️ 합(合) 진행</span>
+                <span class="text-xs font-mono-num bg-black/20 px-2 py-0.5 rounded">${e.hasBodyParts ? BODY_PART_META[state.selectedTargetPart].name : '전신'}</span>
+              </button>
+              <button id="btn-capture" ${!captureInfo.canAttempt ? 'disabled' : ''} class="rpg-btn py-3.5 px-5 rounded-xl bg-gradient-to-r from-purple-600/90 to-fuchsia-700/90 hover:from-purple-500 hover:to-fuchsia-600 border border-purple-300/40 text-white font-bold text-sm sm:text-base shadow-lg flex items-center justify-center gap-2">
+                <span>⛓️ ${captureInfo.mode === 'submission' ? '굴복 포획' : '포획 시도'}</span>
+                ${captureInfo.canAttempt ? `<span class="text-xs font-mono-num bg-black/30 px-2 py-0.5 rounded">${captureInfo.chance}%</span>` : ''}
+              </button>
+            </div>
+            <div class="text-xs text-stone-400 px-1">${captureInfo.label}</div>
+
+            <!-- Battle Log -->
+            <div class="dark-panel rounded-2xl p-4 space-y-2">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-bold text-amber-300">📜 전투 및 합 기록</h3>
+                <span class="text-[11px] text-stone-500">최신순</span>
+              </div>
+              <div class="max-h-64 overflow-y-auto pr-1 space-y-0.5">
+                ${logsHtml}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCardRewardScreen() {
+      const cardsHtml = state.rewardCards
+        .map((c) => {
+          const isBlessing = c.kind === 'blessing';
+          const badgeCls = isBlessing
+            ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+            : 'bg-amber-500/15 border-amber-400/40 text-amber-300';
+          const partInfo = isBlessing ? BODY_PART_META[c.targetPart] : null;
+
+          return `
+            <div class="dark-panel-gold rounded-2xl p-5 flex flex-col justify-between gap-4">
+              <div class="space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs px-2.5 py-0.5 rounded-full border ${badgeCls} font-bold">${c.kindLabel}</span>
+                  ${partInfo ? `<span class="text-xs text-stone-300 font-bold">${partInfo.icon} ${partInfo.name} 부여</span>` : `<span class="text-xs text-rose-300 font-bold">키워드: ${c.keyword}</span>`}
+                </div>
+                <h3 class="text-lg font-black text-white">${c.name}</h3>
+                <p class="text-sm text-stone-300 leading-relaxed">${c.desc}</p>
+              </div>
+              <button data-pick-card="${c.id}" class="rpg-btn w-full py-3 px-4 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-bold text-sm">
+                이 카드 선택하기
+              </button>
+            </div>
+          `;
+        })
+        .join('');
+
+      return `
+        <div class="dark-panel-gold rounded-2xl p-6 text-center space-y-2">
+          <p class="text-xs font-mono-num text-amber-400">FLOOR ${state.floor} CLEARED</p>
+          <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white">전리품 카드 선택</h2>
+          <p class="text-sm text-stone-300">신체 부위에 반영구로 새겨지는 <strong>가호</strong> 또는 상태이상 키워드를 부여하는 <strong>장비</strong> 중 하나를 고르세요.</p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          ${cardsHtml}
+        </div>
+      `;
+    }
+
+    function renderEndScreen(isVictory) {
+      return `
+        <div class="dark-panel-gold rounded-2xl p-7 sm:p-10 text-center max-w-2xl mx-auto my-6 space-y-5">
+          <div class="text-5xl">${isVictory ? '👑' : '💀'}</div>
+          <h2 class="font-display text-2xl sm:text-4xl font-extrabold ${isVictory ? 'text-amber-300' : 'text-rose-400'}">
+            ${isVictory ? '던전 정복 완료!' : '던전에서 쓰러졌습니다'}
+          </h2>
+          <p class="text-sm sm:text-base text-stone-300 leading-relaxed">
+            ${
+              isVictory
+                ? `${state.player.name}(으)로 ${state.floor}층의 위협을 넘어섰으며, 총 ${state.allies.length}명의 동료를 이끌었습니다.`
+                : `${state.floor}층에서 여정이 멈췄습니다. 합 위력 타이밍, 신체 부위 파괴, 포획·굴복 조건을 활용해 다시 도전해보세요.`
+            }
+          </p>
+          <div class="dark-panel rounded-xl p-4 text-left max-h-56 overflow-y-auto space-y-1">
+            ${state.logs.slice(0, 14).map((l) => `<div class="text-xs text-stone-300">${escapeHtml(l.text)}</div>`).join('')}
+          </div>
+          <button id="play-again-btn" class="rpg-btn w-full sm:w-auto py-3.5 px-8 rounded-xl bg-gradient-to-r from-amber-500 to-red-600 text-stone-950 font-black text-base">
+            새 게임 시작
+          </button>
+        </div>
+      `;
+    }
+
+    function render() {
+      const app = document.getElementById('app');
+      if (!app) return;
+
+      if (state.phase === 'select_char') {
+        app.innerHTML = renderCharSelection();
+        app.querySelectorAll('[data-select-char]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            startNewRun(btn.getAttribute('data-select-char'));
+          });
+        });
+        return;
+      }
+
+      if (state.phase === 'combat') {
+        app.innerHTML = renderCombatScreen();
+
+        const restartBtn = document.getElementById('restart-run-btn');
+        if (restartBtn) {
+          restartBtn.addEventListener('click', () => {
+            state.phase = 'select_char';
+            render();
+          });
+        }
+
+        app.querySelectorAll('[data-select-part]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.selectedTargetPart = btn.getAttribute('data-select-part');
+            render();
+          });
+        });
+
+        const clashBtn = document.getElementById('btn-clash');
+        if (clashBtn) {
+          clashBtn.addEventListener('click', executeClash);
+        }
+
+        const capBtn = document.getElementById('btn-capture');
+        if (capBtn) {
+          capBtn.addEventListener('click', attemptCapture);
+        }
+        return;
+      }
+
+      if (state.phase === 'card_reward') {
+        app.innerHTML = renderCardRewardScreen();
+        app.querySelectorAll('[data-pick-card]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            selectRewardCard(btn.getAttribute('data-pick-card'));
+          });
+        });
+        return;
+      }
+
+      if (state.phase === 'victory' || state.phase === 'gameover') {
+        app.innerHTML = renderEndScreen(state.phase === 'victory');
+        const againBtn = document.getElementById('play-again-btn');
+        if (againBtn) {
+          againBtn.addEventListener('click', () => {
+            state.phase = 'select_char';
+            render();
+          });
+        }
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      render();
+    });
+  </script>
+</body>
+</html>
