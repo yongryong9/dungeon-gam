@@ -1,30 +1,31 @@
-// 1. renderBattleUI() 내 포획 버튼 활성화 조건 변경
+// 1. renderBattleUI() 내 포획 / 굴복 버튼 활성화 조건
 const btnCap = document.getElementById('btn-capture');
-const isHpCap = (e.hp / e.maxHp) <= 0.20;
-const isSpCap = e.sp <= -25;
-const canCapture = isHpCap || isSpCap;
-const isSubjugate = e.sp <= -35;
+const hpRatio = e.hp / e.maxHp;
+
+const canCapture = hpRatio <= 0.20 || e.sp <= -25;
+const canSubjugate = hpRatio <= 0.15 || e.sp <= -35;
 
 if (canCapture) {
   btnCap.disabled = false;
-  btnCap.innerText = isSubjugate
+  btnCap.innerText = canSubjugate
     ? "👑 굴복 상태 동료 만들기"
     : "🕸️ 포획 시도 (조건 충족)";
 } else {
   btnCap.disabled = true;
-  btnCap.innerText = "🕸️ 포획 조건 미충족 (체력 20%↓ 또는 SP -25↓)";
+  btnCap.innerText = "🕸️ 포획 조건 미충족 (HP 20%↓ 또는 SP -25↓)";
 }
 
-// 2. handleCapture() 내 포획/굴복 처리
+// 2. handleCapture() 내 포획 / 굴복 처리
 function handleCapture() {
   const e = gameState.enemy;
-  const isHpCap = (e.hp / e.maxHp) <= 0.20;
-  const isSpCap = e.sp <= -25;
-  if (!isHpCap && !isSpCap) return;
+  const hpRatio = e.hp / e.maxHp;
 
-  const isSubjugate = e.sp <= -35;
+  const canCapture = hpRatio <= 0.20 || e.sp <= -25;
+  if (!canCapture) return;
 
-  if (isSubjugate) {
+  const canSubjugate = hpRatio <= 0.15 || e.sp <= -35;
+
+  if (canSubjugate) {
     logMsg(`👑 적이 완전히 굴복하여 동료가 되었습니다! (HP 50%, SP -15)`);
     gameState.allies.push({
       name: e.name,
