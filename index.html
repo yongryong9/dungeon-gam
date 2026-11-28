@@ -430,3 +430,353 @@
       line.setAttribute("stroke", i < gameState.currentMapIdx ? "#e0b24a" : "#3d4254");
       line.setAttribute("stroke-width", "3");
       svg.appendChild(line);
+    }
+
+    nodes.forEach((nodeType, idx) => {
+      const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      g.setAttribute("class", "map-node-btn");
+      g.setAttribute("transform", `translate(${50 + idx * spacing}, 50)`);
+
+      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("r", "18");
+
+      let color = "#232736";
+      if (idx === gameState.currentMapIdx) color = "#e0b24a";
+      else if (idx < gameState.currentMapIdx) color = "#2f855a";
+
+      circle.setAttribute("fill", color);
+      circle.setAttribute("stroke", "#4a526d");
+      circle.setAttribute("stroke-width", "2");
+
+      const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      text.setAttribute("text-anchor", "middle");
+      text.setAttribute("dy", "5");
+      text.setAttribute("fill", "#fff");
+      text.setAttribute("font-size", "12");
+
+      const icons = { battle: '⚔️', event: '❓', rest: '🔥', elite: '💀', boss: '👑' };
+      text.textContent = icons[nodeType] || '📍';
+
+      g.appendChild(circle);
+      g.appendChild(text);
+
+      if (idx === gameState.currentMapIdx) {
+        g.onclick = () => enterNode(nodeType);
+      }
+
+      svg.appendChild(g);
+    });
+  }
+
+  function enterNode(type) {
+    if (type === 'battle' || type === 'elite' || type === 'boss') {
+      startBattle(type);
+    } else if (type === 'rest') {
+      openRestSite();
+    } else {
+      alert("미지의 사건 영역입니다. 체력과 정신력을 일부 회복합니다.");
+      gameState.player.hp = Math.min(gameState.player.maxHp, gameState.player.hp + 20);
+      gameState.player.sp = Math.min(45, gameState.player.sp + 15);
+      finishNode();
+    }
+  }
+
+  function finishNode() {
+    gameState.currentMapIdx++;
+    if (gameState.currentMapIdx >= gameState.mapNodes.length) {
+      alert("던전의 모든 구역을 정복하셨습니다! 승리!");
+      location.reload();
+      return;
+    }
+    updateTopStatus();
+    switchScreen('screen-map');
+    renderMap();
+  }
+
+  function openRestSite() {
+    switchScreen('screen-rest');
+    const p = gameState.player;
+
+    document.getElementById('rest-p-stats').innerHTML = `
+      <b>직업:</b> ${p.name}<br>
+      <b>체력:</b> ${p.hp} / ${p.maxHp}<br>
+      <b>정신력(SP):</b> ${p.sp} (범위: -45 ~ +45)<br>
+      <b>기본 합 위력:</b> ${p.basePower}
+    `;
+
+    const gearsContainer = document.getElementById('rest-p-gears');
+    gearsContainer.innerHTML = '';
+
+    const allItems = [...p.gears, ...p.blessings];
+    if (allItems.length === 0) {
+      gearsContainer.innerHTML = '<span style="color:#777; font-size:0.8rem;">장착된 키워드 장비/가호 없음</span>';
+    } else {
+      allItems.forEach(item => {
+        const span = document.createElement('span');
+        span.className = 'tag-badge';
+        span.innerText = item;
+        gearsContainer.appendChild(span);
+      });
+    }
+
+    const alliesContainer = document.getElementById('rest-allies');
+    if (gameState.allies.length === 0) {
+      alliesContainer.innerText = '동료가 없습니다.';
+    } else {
+      alliesContainer.innerHTML = gameState.allies.map(a =>
+        `<div style="margin-bottom:4px;">• <b>${a.name}</b> (HP: ${a.hp}/${a.maxHp}, SP: ${a.sp})</div>`
+      ).join('');
+    }
+  }
+
+  function finishRest() {
+    gameState.player.hp = Math.min(gameState.player.maxHp, gameState.player.hp + 30);
+    gameState.player.sp = Math.min(45, gameState.player.sp + 20);
+    finishNode();
+  }
+
+  function startBattle(type) {
+    switchScreen('screen-battle');
+    document.getElementById('reward-panel').style.display = 'none';
+    document.getElementById('btn-clash').disabled = false;
+
+    let eData = { name: '일반 몬스터', isHuman: false, hp: 80, maxHp: 80, sp: 0, power: 8, parts: null };
+    if (type === 'elite') {
+      eData = {
+        name: '인간형 광전사', isHuman: true, hp: 120, maxHp: 120, sp: 0, power: 11,
+        parts: { head: { hp: 30, maxHp: 30 }, torso: { hp: 60, maxHp: 60 }, arms: { hp: 35, maxHp: 35 }, legs: { hp: 35, maxHp: 35 } }
+      };
+    } else if (type === 'boss') {
+      eData = {
+        name: '심연의 심판관 (보스)', isHuman: true, hp: 200, maxHp: 200, sp: 10, power: 14,
+        parts: { head: { hp: 50, maxHp: 50 }, torso: { hp: 100, maxHp: 100 }, arms: { hp: 50, maxHp: 50 }, legs: { hp: 50, maxHp: 50 } }
+      };
+    }
+
+    gameState.enemy = { ...eData, status: { burn: 0, bleed: 0, paralysis: 0 } };
+    document.getElementById('battle-log').innerHTML = '';
+    logMsg(`⚔️ ${gameState.enemy.name}과의 전투가 시작되었습니다!`);
+
+    renderBattleUI();
+  }
+
+  function renderBattleUI() {
+    const p = gameState.player;
+    const e = gameState.enemy;
+
+    document.getElementById('p-name').innerText = p.name;
+    document.getElementById('p-sp').innerText = `SP ${p.sp}`;
+    document.getElementById('p-hp-bar').style.width = `${Math.max(0, (p.hp / p.maxHp) * 100)}%`;
+    document.getElementById('p-hp-text').innerText = `HP ${Math.max(0, p.hp)}/${p.maxHp}`;
+
+    document.getElementById('e-name').innerText = e.name;
+    document.getElementById('e-sp').innerText = `SP ${e.sp}`;
+    document.getElementById('e-hp-bar').style.width = `${Math.max(0, (e.hp / e.maxHp) * 100)}%`;
+    document.getElementById('e-hp-text').innerText = `HP ${Math.max(0, e.hp)}/${e.maxHp}`;
+
+    document.getElementById('p-status').innerHTML = renderStatusBadges(p.status);
+    document.getElementById('e-status').innerHTML = renderStatusBadges(e.status);
+
+    const partsWrapper = document.getElementById('body-parts-wrapper');
+    const partsList = document.getElementById('body-parts-list');
+    if (e.isHuman && e.parts) {
+      partsWrapper.style.display = 'block';
+      partsList.innerHTML = '';
+      const partNames = { head: '머리', torso: '몸통', arms: '팔', legs: '다리' };
+      for (let k in e.parts) {
+        const btn = document.createElement('button');
+        btn.className = `part-btn ${gameState.selectedTargetPart === k ? 'selected' : ''}`;
+        btn.innerText = `${partNames[k]} [${Math.max(0, e.parts[k].hp)}/${e.parts[k].maxHp}]`;
+        btn.onclick = () => { gameState.selectedTargetPart = k; renderBattleUI(); };
+        partsList.appendChild(btn);
+      }
+    } else {
+      partsWrapper.style.display = 'none';
+    }
+
+    // 1. renderBattleUI() 내 포획 / 굴복 버튼 활성화 조건
+    const btnCap = document.getElementById('btn-capture');
+    const hpRatio = e.hp / e.maxHp;
+
+    const canCapture = hpRatio <= 0.20 || e.sp <= -25;
+    const canSubjugate = hpRatio <= 0.15 || e.sp <= -35;
+
+    if (canCapture) {
+      btnCap.disabled = false;
+      btnCap.innerText = canSubjugate
+        ? "👑 굴복 상태 동료 만들기"
+        : "🕸️ 포획 시도 (조건 충족)";
+    } else {
+      btnCap.disabled = true;
+      btnCap.innerText = "🕸️ 포획 조건 미충족 (HP 20%↓ 또는 SP -25↓)";
+    }
+  }
+
+  function renderStatusBadges(st) {
+    let res = '';
+    if (st.burn > 0) res += `<span class="tag-badge" style="background:#742a2a;">화상 ${st.burn}</span>`;
+    if (st.bleed > 0) res += `<span class="tag-badge" style="background:#9b2c2c;">출혈 ${st.bleed}</span>`;
+    if (st.paralysis > 0) res += `<span class="tag-badge" style="background:#d69e2e; color:#000;">마비 ${st.paralysis}</span>`;
+    return res;
+  }
+
+  function handleClash() {
+    const p = gameState.player;
+    const e = gameState.enemy;
+
+    let pRoll = p.basePower + Math.floor(Math.random() * 6) + Math.floor(p.sp / 10);
+    let eRoll = e.power + Math.floor(Math.random() * 6) + Math.floor(e.sp / 10);
+
+    if (p.status.paralysis > 0) { pRoll = Math.max(0, pRoll - 3); p.status.paralysis--; }
+    if (e.status.paralysis > 0) { eRoll = Math.max(0, eRoll - 3); e.status.paralysis--; }
+
+    logMsg(`⚔️ 합 겨루기! [나: ${pRoll}] vs [적: ${eRoll}]`);
+
+    if (pRoll > eRoll) {
+      let dmg = 15 + (pRoll - eRoll);
+      logMsg(`💥 합 승리! 적에게 ${dmg}의 피해를 입힙니다.`);
+
+      if (p.type === 'pyro') {
+        e.status.burn += 2;
+        if (e.status.burn >= 5) {
+          logMsg(`🔥 [방화범] 화상 5 중첩 폭발! 40 추가 대미지!`);
+          dmg += 40;
+          e.status.burn = 0;
+        }
+      } else if (p.type === 'lightning') {
+        if (Math.random() < 0.4) { e.status.paralysis += 1; logMsg(`⚡ [전기] 적에게 마비를 부여했습니다!`); }
+      } else if (p.type === 'psycho') {
+        e.status.bleed += 2;
+        logMsg(`🩸 [싸이코] 적에게 출혈 2 중첩을 부여했습니다.`);
+      }
+
+      applyDamageToEnemy(dmg);
+      p.sp = Math.min(45, p.sp + 5);
+      e.sp = Math.max(-45, e.sp - 5);
+    } else if (pRoll < eRoll) {
+      const dmg = 12 + (eRoll - pRoll);
+      logMsg(`🛡️ 합 패배... 나만 ${dmg}의 피해를 입었습니다.`);
+      p.hp -= dmg;
+      p.sp = Math.max(-45, p.sp - 8);
+      e.sp = Math.min(45, e.sp + 5);
+    } else {
+      logMsg(`🔄 합 비김! 다시 합을 겨루세요.`);
+    }
+
+    if (e.status.bleed > 0) {
+      logMsg(`🩸 적이 출혈로 ${e.status.bleed * 3} 피해를 입습니다.`);
+      e.hp -= e.status.bleed * 3;
+    }
+
+    if (p.hp <= 0) {
+      alert("체력이 다하여 패배했습니다...");
+      location.reload();
+      return;
+    }
+
+    if (e.hp <= 0) {
+      winBattle();
+      return;
+    }
+
+    renderBattleUI();
+    updateTopStatus();
+  }
+
+  function applyDamageToEnemy(dmg) {
+    const e = gameState.enemy;
+    e.hp -= dmg;
+
+    if (e.isHuman && e.parts) {
+      const targetKey = gameState.selectedTargetPart;
+      if (e.parts[targetKey]) {
+        e.parts[targetKey].hp -= dmg;
+        if (e.parts[targetKey].hp <= 0) {
+          logMsg(`🎯 적의 [${targetKey}] 부위가 파괴되었습니다!`);
+          if (targetKey === 'torso' || targetKey === 'head') {
+            logMsg(`💀 핵심 부위 파괴로 적이 처단되었습니다!`);
+            e.hp = 0;
+          }
+        }
+      }
+    }
+  }
+
+  // 2. handleCapture() 내 포획 / 굴복 처리
+  function handleCapture() {
+    const e = gameState.enemy;
+    const hpRatio = e.hp / e.maxHp;
+
+    const canCapture = hpRatio <= 0.20 || e.sp <= -25;
+    if (!canCapture) return;
+
+    const canSubjugate = hpRatio <= 0.15 || e.sp <= -35;
+
+    if (canSubjugate) {
+      logMsg(`👑 적이 완전히 굴복하여 동료가 되었습니다! (HP 50%, SP -15)`);
+      gameState.allies.push({
+        name: e.name,
+        hp: Math.floor(e.maxHp * 0.5),
+        maxHp: e.maxHp,
+        sp: -15
+      });
+    } else {
+      logMsg(`🕸️ 적을 포획하여 동료로 맞이했습니다! (HP 70%, SP 0)`);
+      gameState.allies.push({
+        name: e.name,
+        hp: Math.floor(e.maxHp * 0.7),
+        maxHp: e.maxHp,
+        sp: 0
+      });
+    }
+
+    winBattle();
+  }
+
+  function winBattle() {
+    logMsg(`🎉 승리했습니다! 전리품을 선택하세요.`);
+    document.getElementById('btn-clash').disabled = true;
+    document.getElementById('btn-capture').disabled = true;
+
+    const rewardPanel = document.getElementById('reward-panel');
+    const rewardCards = document.getElementById('reward-cards-container');
+    rewardPanel.style.display = 'block';
+    rewardCards.innerHTML = '';
+
+    const choices = [
+      { type: 'gear', name: '화상의 검', desc: '화상 +2 부여 키워드' },
+      { type: 'gear', name: '마비의 갑옷', desc: '피격 시 적 마비 부여' },
+      { type: 'blessing', name: '강철 신체 가호', desc: '체력 +20 반영구 부여' }
+    ];
+
+    choices.forEach(c => {
+      const div = document.createElement('div');
+      div.className = 'reward-card';
+      div.innerHTML = `<h4>${c.name}</h4><p style="font-size:0.8rem; color:#aaa;">${c.desc}</p>`;
+      div.onclick = () => selectReward(c);
+      rewardCards.appendChild(div);
+    });
+  }
+
+  function selectReward(item) {
+    if (item.type === 'gear') {
+      gameState.player.gears.push(item.name);
+    } else {
+      gameState.player.blessings.push(item.name);
+      gameState.player.maxHp += 20;
+      gameState.player.hp += 20;
+    }
+
+    document.getElementById('btn-clash').disabled = false;
+    finishNode();
+  }
+
+  function logMsg(msg) {
+    const logBox = document.getElementById('battle-log');
+    const div = document.createElement('div');
+    div.innerText = msg;
+    logBox.prepend(div);
+  }
+</script>
+</body>
+</html>
