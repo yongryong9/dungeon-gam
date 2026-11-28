@@ -1,5 +1,46 @@
-<!-- ... existing code ... -->
-    /* Custom tactile RPG button */
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>던전 합(合) 로그라이크</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
+
+    :root {
+      color-scheme: dark;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b0c10;
+      color: #e7e5e4;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    .font-display {
+      font-family: 'Cinzel', 'Inter', serif;
+    }
+
+    .font-mono-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .dark-panel {
+      background: linear-gradient(180deg, rgba(24, 24, 34, 0.96) 0%, rgba(15, 15, 22, 0.98) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .dark-panel-gold {
+      background: linear-gradient(180deg, rgba(36, 28, 16, 0.94) 0%, rgba(17, 15, 22, 0.98) 100%);
+      border: 1px solid rgba(224, 178, 74, 0.35);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    }
+
     .rpg-btn {
       position: relative;
       transition: filter 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
@@ -20,359 +61,1599 @@
       cursor: not-allowed;
     }
 
-    /* Map Node styling - Static positioning without transform jitter */
-    .map-node-btn {
+    /* Static SVG map nodes: never use transform translate/scale to prevent jitter */
+    .map-node-selectable {
       cursor: pointer;
       transition: filter 0.2s ease, stroke-width 0.2s ease, fill 0.2s ease;
     }
-    .map-node-btn:hover {
-      filter: drop-shadow(0 0 8px rgba(224, 178, 74, 0.8));
+
+    .map-node-selectable:hover {
+      filter: drop-shadow(0 0 10px rgba(224, 178, 74, 0.85));
     }
 
     @keyframes pulseHit {
-<!-- ... existing code ... -->
-      allies: [],
-      clashSummary: null,
-      rewardCards: [],
-      logs: [],
-      animTarget: null, // 'player' | 'enemy' | null
-      mapNodes: [],
-      currentMapIndex: 0
-    };
+      0%, 100% { box-shadow: 0 0 0 rgba(239, 68, 68, 0); }
+      50% { box-shadow: 0 0 24px rgba(239, 68, 68, 0.65); }
+    }
 
-    function generateMapNodes() {
-      // Fixed Slay the Spire style map layout
-      const types = ['battle', 'event', 'battle', 'rest', 'elite', 'boss'];
-      const icons = { battle: '⚔️', event: '❓', rest: '🔥', elite: '💀', boss: '👑' };
-      const labels = { battle: '일반 전투', event: '미지의 사건', rest: '안식의 휴식처', elite: '엘리트 정예전', boss: '최종 보스전' };
+    .anim-hit {
+      animation: pulseHit 0.45s ease;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-amber-500/30 selection:text-amber-200">
+  <div class="min-h-screen bg-[radial-gradient(circle_at_top,#1d182b_0%,#0b0c10_65%)] py-4 px-3 sm:px-6">
+    <div class="max-w-6xl mx-auto space-y-4">
+      <!-- Top Header -->
+      <header class="dark-panel rounded-2xl px-4 py-3.5 sm:px-6 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-xl">
+            ⚔️
+          </div>
+          <div>
+            <h1 class="font-display text-lg sm:text-2xl font-extrabold tracking-wide text-amber-300">
+              던전 합(合) 로그라이크
+            </h1>
+            <p class="text-xs text-stone-400">합 겨루기 · 신체 부위 파괴 · 포획/굴복 동료 · 가호 &amp; 키워드 장비</p>
+          </div>
+        </div>
 
-      state.mapNodes = types.map((type, idx) => ({
-        index: idx,
-        type,
-        icon: icons[type],
-        label: labels[type],
-        floor: idx + 1,
-        completed: idx < state.currentMapIndex,
-        current: idx === state.currentMapIndex,
-        selectable: idx === state.currentMapIndex
-      }));
+        <div id="header-status" class="flex flex-wrap items-center gap-2 text-xs font-mono-num text-stone-300">
+          <span class="px-3 py-1.5 rounded-lg bg-black/40 border border-white/10">탐험 전</span>
+        </div>
+      </header>
+
+      <!-- Main Dynamic App Container -->
+      <main id="app" class="space-y-4"></main>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Escapes HTML special characters to prevent XSS and broken layout strings.
+     */
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function clamp(val, min, max) {
+      return Math.max(min, Math.min(max, val));
     }
 
     function nowTimeStr() {
-<!-- ... existing code ... -->
+      const d = new Date();
+      return d.toTimeString().slice(0, 8);
+    }
+
+    // Body part definitions for humanoid enemies, bosses, and player blessings
+    const BODY_PART_ORDER = ['head', 'torso', 'arms', 'legs'];
+    const BODY_PART_META = {
+      head: {
+        id: 'head',
+        name: '머리',
+        icon: '🧠',
+        effectDesc: '적중 시 혼란(말 안 들음) 확률 · 파괴 시 즉사'
+      },
+      torso: {
+        id: 'torso',
+        name: '몸통',
+        icon: '🛡️',
+        effectDesc: '핵심 부위 · 파괴 시 즉사'
+      },
+      arms: {
+        id: 'arms',
+        name: '팔',
+        icon: '💪',
+        effectDesc: '파괴/압박 시 공격 위력 및 피해량 감소'
+      },
+      legs: {
+        id: 'legs',
+        name: '다리',
+        icon: '🦶',
+        effectDesc: '파괴/압박 시 속도 및 회피 확률 감소'
+      }
+    };
+
+    // Character archetypes
+    const CHARACTERS = {
+      civilian: {
+        id: 'civilian',
+        name: '일반인',
+        icon: '🧑',
+        maxHp: 110,
+        basePower: 11,
+        powerVariance: 5,
+        speed: 10,
+        desc: '균형 잡힌 체력과 안정적인 합 위력을 갖춘 기본 방랑자입니다. 화상/출혈/마비 패널티에 비교적 강합니다.',
+        traits: ['균형 스탯', '안정적 합 위력', '정신력 유지력 양호']
+      },
+      arsonist: {
+        id: 'arsonist',
+        name: '방화범',
+        icon: '🔥',
+        maxHp: 95,
+        basePower: 12,
+        powerVariance: 6,
+        speed: 10,
+        desc: '공격 시 적에게 화상을 부여합니다. 화상이 5 이상 쌓이면 화상 폭발이 일어나 화상을 소모하고 큰 피해와 함께 인간형/보스의 신체 부위를 파괴합니다.',
+        traits: ['화상 부여', '5중첩 화상 폭발', '인간형 부위 파괴 특화']
+      },
+      lightning_struck: {
+        id: 'lightning_struck',
+        name: '번개 맞은 사람',
+        icon: '⚡',
+        maxHp: 100,
+        basePower: 11,
+        powerVariance: 6,
+        speed: 13,
+        desc: '전기를 다루는 방랑자입니다. 높은 속도와 함께 일정 확률로 적에게 마비(행동 불능 확률 & 속도·합 위력 하락)를 부여합니다.',
+        traits: ['높은 속도', '마비 부여', '상대 행동 방해']
+      },
+      psycho: {
+        id: 'psycho',
+        name: '싸이코',
+        icon: '🔪',
+        maxHp: 90,
+        basePower: 8,
+        powerVariance: 5,
+        speed: 12,
+        desc: '직접 합 위력과 타격 피해는 낮지만, 공격할 때마다 적에게 출혈을 중첩시켜 매 턴 지속 출혈 피해를 입힙니다.',
+        traits: ['낮은 직접 딜', '출혈 지속 피해', '장기전/압박 특화']
+      }
+    };
+
+    // Card pool for post-combat rewards: Blessings (반영구 신체 가호) & Gear (키워드 장비)
+    const CARD_POOL = [
+      {
+        id: 'blessing_iron_torso',
+        kind: 'blessing',
+        name: '강철 심장 가호',
+        targetPart: 'torso',
+        desc: '몸통에 반영구 가호 부여: 최대 체력 +25 및 현재 체력 +25 회복.',
+        applyPart(part, player) {
+          part.blessings.push('강철 심장 가호 (최대 HP +25)');
+          player.maxHp += 25;
+          player.hp = clamp(player.hp + 25, 1, player.maxHp);
+        }
+      },
+      {
+        id: 'blessing_clear_head',
+        kind: 'blessing',
+        name: '명경지수 두뇌 가호',
+        targetPart: 'head',
+        desc: '머리에 반영구 가호 부여: 정신력 +12 회복 및 혼란/공포 저항 강화.',
+        applyPart(part, player) {
+          part.blessings.push('명경지수 두뇌 가호 (정신력 +12 & 혼란 저항)');
+          player.sanity = clamp(player.sanity + 12, -45, 45);
+        }
+      },
+      {
+        id: 'blessing_titan_arms',
+        kind: 'blessing',
+        name: '거인의 완력 가호',
+        targetPart: 'arms',
+        desc: '팔에 반영구 가호 부여: 기본 합 위력 +2 및 타격 피해 +4.',
+        applyPart(part, player) {
+          part.blessings.push('거인의 완력 가호 (합 위력 +2, 피해 +4)');
+          player.basePower += 2;
+          player.bonusDamage += 4;
+        }
+      },
+      {
+        id: 'blessing_wind_legs',
+        kind: 'blessing',
+        name: '질풍 각선 가호',
+        targetPart: 'legs',
+        desc: '다리에 반영구 가호 부여: 속도 +3 및 회피/선공 유리.',
+        applyPart(part, player) {
+          part.blessings.push('질풍 각선 가호 (속도 +3)');
+          player.speed += 3;
+        }
+      },
+      {
+        id: 'gear_cinder_blade',
+        kind: 'gear',
+        name: '잉걸불 단검 (화상 키워드)',
+        desc: '장비 효과: 합 승리 시 적에게 화상 +2 부여 및 화상 폭발 임계치 1 완화.',
+        applyGear(player) {
+          player.gear.items.push('잉걸불 단검 [화상 +2]');
+          player.gear.burnOnHit += 2;
+          player.gear.burnDetonateThreshold = Math.max(3, player.gear.burnDetonateThreshold - 1);
+        }
+      },
+      {
+        id: 'gear_arc_coil',
+        kind: 'gear',
+        name: '고압 축전기 코일 (마비 키워드)',
+        desc: '장비 효과: 공격 시 적에게 마비 부여 확률 +25% 증가.',
+        applyGear(player) {
+          player.gear.items.push('고압 축전기 코일 [마비 확률 +25%]');
+          player.gear.paralysisChanceBonus += 0.25;
+        }
+      },
+      {
+        id: 'gear_serrated_hook',
+        kind: 'gear',
+        name: '톱날 갈고리 (출혈 키워드)',
+        desc: '장비 효과: 공격 시 적에게 출혈 +2 부여 및 출혈 틱 피해 +2.',
+        applyGear(player) {
+          player.gear.items.push('톱날 갈고리 [출혈 +2]');
+          player.gear.bleedOnHit += 2;
+          player.gear.bleedTickBonus += 2;
+        }
+      }
+    ];
+
+    // Central game state
+    const state = {
+      phase: 'select_char', // 'select_char' | 'map' | 'rest_site' | 'combat' | 'card_reward' | 'victory' | 'gameover'
+      floor: 1,
+      player: null,
+      enemy: null,
+      allies: [],
+      selectedBodyPart: 'torso',
+      clashSummary: null,
+      rewardCards: [],
+      logs: [],
+      animTarget: null,
+      mapLayers: [],
+      currentLayerIndex: 0,
+      currentNodeId: null
+    };
+
+    function addLog(message, type = 'info') {
+      state.logs.unshift({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        time: nowTimeStr(),
+        message,
+        type
+      });
+      if (state.logs.length > 80) {
+        state.logs.length = 80;
+      }
+    }
+
+    function initPlayer(charId) {
+      const arch = CHARACTERS[charId] || CHARACTERS.civilian;
+      state.player = {
+        charId: arch.id,
+        name: arch.name,
+        icon: arch.icon,
+        hp: arch.maxHp,
+        maxHp: arch.maxHp,
+        sanity: 0,
+        basePower: arch.basePower,
+        powerVariance: arch.powerVariance,
+        speed: arch.speed,
+        bonusDamage: 0,
+        confused: false,
+        status: {
+          burn: 0,
+          bleed: 0,
+          paralysis: 0
+        },
+        bodyParts: {
+          head: { id: 'head', hp: 40, maxHp: 40, destroyed: false, blessings: [] },
+          torso: { id: 'torso', hp: 70, maxHp: 70, destroyed: false, blessings: [] },
+          arms: { id: 'arms', hp: 45, maxHp: 45, destroyed: false, blessings: [] },
+          legs: { id: 'legs', hp: 45, maxHp: 45, destroyed: false, blessings: [] }
+        },
+        gear: {
+          items: [],
+          burnOnHit: arch.id === 'arsonist' ? 2 : 0,
+          burnDetonateThreshold: 5,
+          paralysisChanceBonus: arch.id === 'lightning_struck' ? 0.35 : 0.1,
+          bleedOnHit: arch.id === 'psycho' ? 2 : 0,
+          bleedTickBonus: arch.id === 'psycho' ? 2 : 0
+        }
+      };
+    }
+
+    /**
+     * Generates a Slay the Spire style branching map across 6 floors/layers
+     * leading up to the Final Boss on layer 6.
+     */
+    function generateBranchingMap() {
+      const layerTemplates = [
+        [
+          { id: 'L1-A', type: 'battle', icon: '⚔️', label: '어두운 입구', next: ['L2-A', 'L2-B'] },
+          { id: 'L1-B', type: 'event', icon: '❓', label: '수상한 제단', next: ['L2-B', 'L2-C'] }
+        ],
+        [
+          { id: 'L2-A', type: 'battle', icon: '⚔️', label: '뼈조각 통로', next: ['L3-A'] },
+          { id: 'L2-B', type: 'rest', icon: '🔥', label: '안식의 화톳불', next: ['L3-A', 'L3-B'] },
+          { id: 'L2-C', type: 'battle', icon: '⚔️', label: '녹슨 감옥', next: ['L3-B'] }
+        ],
+        [
+          { id: 'L3-A', type: 'elite', icon: '💀', label: '타락 기사단(중간보스)', next: ['L4-A', 'L4-B'] },
+          { id: 'L3-B', type: 'event', icon: '❓', label: '광기의 속삭임', next: ['L4-B', 'L4-C'] }
+        ],
+        [
+          { id: 'L4-A', type: 'rest', icon: '🔥', label: '고요한 휴식처', next: ['L5-A'] },
+          { id: 'L4-B', type: 'battle', icon: '⚔️', label: '핏빛 회랑', next: ['L5-A', 'L5-B'] },
+          { id: 'L4-C', type: 'elite', icon: '💀', label: '심연의 파수꾼(중간보스)', next: ['L5-B'] }
+        ],
+        [
+          { id: 'L5-A', type: 'battle', icon: '⚔️', label: '잔해의 성소', next: ['L6-BOSS'] },
+          { id: 'L5-B', type: 'rest', icon: '🔥', label: '결전 전야 휴식처', next: ['L6-BOSS'] }
+        ],
+        [
+          { id: 'L6-BOSS', type: 'boss', icon: '👑', label: '심연의 군주 (최종 보스)', next: [] }
+        ]
+      ];
+
+      state.currentLayerIndex = 0;
+      state.currentNodeId = null;
+
+      state.mapLayers = layerTemplates.map((nodes, layerIdx) =>
+        nodes.map((n, nodeIdx) => ({
+          ...n,
+          layer: layerIdx,
+          floor: layerIdx + 1,
+          nodeIndex: nodeIdx,
+          completed: false,
+          selectable: layerIdx === 0
+        }))
+      );
+    }
+
+    function updateSelectableNodes() {
+      const curLayer = state.mapLayers[state.currentLayerIndex];
+      const allowedIds = new Set();
+
+      if (state.currentLayerIndex === 0 && !state.currentNodeId) {
+        (curLayer || []).forEach((n) => allowedIds.add(n.id));
+      } else if (state.currentNodeId) {
+        const prevLayer = state.mapLayers[state.currentLayerIndex - 1] || [];
+        const prevNode = prevLayer.find((n) => n.id === state.currentNodeId);
+        if (prevNode && Array.isArray(prevNode.next)) {
+          prevNode.next.forEach((targetId) => allowedIds.add(targetId));
+        }
+      }
+
+      if (allowedIds.size === 0 && curLayer) {
+        curLayer.forEach((n) => allowedIds.add(n.id));
+      }
+
+      state.mapLayers.forEach((layer, lIdx) => {
+        layer.forEach((node) => {
+          node.selectable = lIdx === state.currentLayerIndex && allowedIds.has(node.id) && !node.completed;
+        });
+      });
+    }
+
     function startNewRun(charId) {
       initPlayer(charId);
       state.floor = 1;
       state.allies = [];
       state.logs = [];
       state.clashSummary = null;
-      state.currentMapIndex = 0;
-      generateMapNodes();
+      state.rewardCards = [];
+      state.selectedBodyPart = 'torso';
+      generateBranchingMap();
       state.phase = 'map';
-      addLog(`${state.player.name}(으)로 던전에 진입했습니다. 여정을 시작하세요.`, 'win');
+      addLog(`${state.player.icon} ${state.player.name}(으)로 던전에 진입했습니다. 맵에서 첫 경로를 선택하세요.`, 'win');
       render();
     }
-<!-- ... existing code ... -->
-    function selectMapNode(nodeIdx) {
-      if (nodeIdx !== state.currentMapIndex) return;
-      const node = state.mapNodes[nodeIdx];
+
+    function spawnEnemyForNode(node) {
+      const floor = node.floor;
+      const type = node.type;
+
+      if (type === 'boss') {
+        state.enemy = {
+          id: 'final_boss',
+          category: 'boss',
+          categoryLabel: '최종 보스',
+          name: '심연의 군주 말렉스',
+          icon: '👑',
+          isHuman: true,
+          hp: 210 + floor * 15,
+          maxHp: 210 + floor * 15,
+          sanity: 10,
+          power: 14 + Math.floor(floor / 2),
+          powerVariance: 5,
+          speed: 12,
+          traitDesc: '굴복 상태(-35 정신력 & 체력 15% 이하)로만 동료 가능. 굴복 시 배신하지 않음.',
+          subjugated: false,
+          status: { burn: 0, bleed: 0, paralysis: 0 },
+          parts: {
+            head: { id: 'head', name: '머리', hp: 55, maxHp: 55, destroyed: false },
+            torso: { id: 'torso', name: '몸통', hp: 105, maxHp: 105, destroyed: false },
+            arms: { id: 'arms', name: '팔', hp: 60, maxHp: 60, destroyed: false },
+            legs: { id: 'legs', name: '다리', hp: 60, maxHp: 60, destroyed: false }
+          }
+        };
+        state.selectedBodyPart = 'torso';
+        return;
+      }
+
+      if (type === 'elite') {
+        const elites = [
+          {
+            name: '핏빛 서약 기사단장',
+            icon: '💀',
+            hp: 135 + floor * 10,
+            sanity: 5,
+            power: 12 + Math.floor(floor / 2),
+            traitDesc: '인간형 중간 보스 · 신체 부위 보유 · 체력 30% 이하 또는 정신력 -20 이하 시 배신 가능'
+          },
+          {
+            name: '심연의 심문관',
+            icon: '⚖️',
+            hp: 145 + floor * 10,
+            sanity: 8,
+            power: 13 + Math.floor(floor / 2),
+            traitDesc: '인간형 중간 보스 · 신체 부위 보유 · 체력 30% 이하 또는 정신력 -20 이하 시 배신 가능'
+          }
+        ];
+        const picked = elites[floor % elites.length];
+        state.enemy = {
+          id: `elite-${floor}`,
+          category: 'mid_boss',
+          categoryLabel: '중간 보스',
+          name: picked.name,
+          icon: picked.icon,
+          isHuman: true,
+          hp: picked.hp,
+          maxHp: picked.hp,
+          sanity: picked.sanity,
+          power: picked.power,
+          powerVariance: 5,
+          speed: 11,
+          traitDesc: picked.traitDesc,
+          subjugated: false,
+          status: { burn: 0, bleed: 0, paralysis: 0 },
+          parts: {
+            head: { id: 'head', name: '머리', hp: 38, maxHp: 38, destroyed: false },
+            torso: { id: 'torso', name: '몸통', hp: 70, maxHp: 70, destroyed: false },
+            arms: { id: 'arms', name: '팔', hp: 42, maxHp: 42, destroyed: false },
+            legs: { id: 'legs', name: '다리', hp: 42, maxHp: 42, destroyed: false }
+          }
+        };
+        state.selectedBodyPart = 'torso';
+        return;
+      }
+
+      // Normal battle: alternate between non-humanoid normal monster and humanoid monster
+      const isHumanMonster = floor % 2 === 0;
+      if (isHumanMonster) {
+        state.enemy = {
+          id: `human-${floor}`,
+          category: 'humanoid',
+          categoryLabel: '인간형 몬스터',
+          name: floor === 2 ? '광신도 도굴꾼' : '타락한 검투사',
+          icon: '🗡️',
+          isHuman: true,
+          hp: 95 + floor * 12,
+          maxHp: 95 + floor * 12,
+          sanity: 0,
+          power: 9 + Math.floor(floor / 2),
+          powerVariance: 5,
+          speed: 10,
+          traitDesc: '신체 부위(머리/몸통/팔/다리) 보유 · 부위 파괴 및 상태이상 공략 가능',
+          subjugated: false,
+          status: { burn: 0, bleed: 0, paralysis: 0 },
+          parts: {
+            head: { id: 'head', name: '머리', hp: 28, maxHp: 28, destroyed: false },
+            torso: { id: 'torso', name: '몸통', hp: 52, maxHp: 52, destroyed: false },
+            arms: { id: 'arms', name: '팔', hp: 32, maxHp: 32, destroyed: false },
+            legs: { id: 'legs', name: '다리', hp: 32, maxHp: 32, destroyed: false }
+          }
+        };
+        state.selectedBodyPart = 'torso';
+      } else {
+        state.enemy = {
+          id: `monster-${floor}`,
+          category: 'normal',
+          categoryLabel: '일반 몬스터',
+          name: floor === 1 ? '동굴 점액괴물' : '어둠 포식자',
+          icon: '👾',
+          isHuman: false,
+          hp: 80 + floor * 12,
+          maxHp: 80 + floor * 12,
+          sanity: 0,
+          power: 8 + Math.floor(floor / 2),
+          powerVariance: 4,
+          speed: 9,
+          traitDesc: '신체 부위 없음 · 동료 포획 가능 (단, 동료가 된 뒤 정신력이 +15 이상 높아지면 아군 공격)',
+          subjugated: false,
+          status: { burn: 0, bleed: 0, paralysis: 0 },
+          parts: null
+        };
+      }
+    }
+
+    function selectMapNode(nodeId) {
+      if (state.phase !== 'map') return;
+      const curLayer = state.mapLayers[state.currentLayerIndex] || [];
+      const node = curLayer.find((n) => n.id === nodeId && n.selectable);
+      if (!node) return;
+
+      node.completed = true;
+      state.currentNodeId = node.id;
       state.floor = node.floor;
+      state.clashSummary = null;
 
       if (node.type === 'rest') {
         state.phase = 'rest_site';
-        addLog(`🔥 [휴식처] 안전한 장소에 도착했습니다. 신체 가호와 장비 상태를 정비하세요.`, 'status');
-      } else if (node.type === 'event') {
-        // Event node: slight heal or sanity recovery
-        const healAmt = Math.round(state.player.maxHp * 0.2);
-        state.player.hp = Math.min(state.player.maxHp, state.player.hp + healAmt);
-        state.player.sanity = Math.min(30, state.player.sanity + 10);
-        addLog(`❓ [미지의 사건] 오아시스를 발견해 체력 +${healAmt}, 정신력 +10 회복!`, 'win');
-        advanceMap();
+        addLog(`🔥 [${node.label}]에 도착했습니다. 체력·정신력 및 가호·장비 상태를 확인하세요.`, 'status');
+        render();
         return;
-      } else {
-        state.phase = 'combat';
-        spawnEnemyForFloor(state.floor);
       }
+
+      if (node.type === 'event') {
+        const p = state.player;
+        const hpGain = Math.round(p.maxHp * 0.15);
+        p.hp = clamp(p.hp + hpGain, 1, p.maxHp);
+        p.sanity = clamp(p.sanity + 10, -45, 45);
+        addLog(`❓ [${node.label}]에서 고대의 샘물을 마셔 체력 +${hpGain}, 정신력 +10 회복했습니다.`, 'win');
+        advanceAfterNodeEvent();
+        return;
+      }
+
+      state.phase = 'combat';
+      spawnEnemyForNode(node);
+      addLog(`⚔️ [${node.label}] 진입! ${state.enemy.icon} ${state.enemy.name}(${state.enemy.categoryLabel}) 출현!`, 'info');
       render();
     }
 
-    function advanceMap() {
-      state.currentMapIndex += 1;
-      if (state.currentMapIndex >= state.mapNodes.length) {
+    function advanceAfterNodeEvent() {
+      if (state.currentLayerIndex + 1 >= state.mapLayers.length) {
         state.phase = 'victory';
       } else {
-        generateMapNodes();
+        state.currentLayerIndex += 1;
+        updateSelectableNodes();
         state.phase = 'map';
       }
       render();
     }
 
-    function restAction(choice) {
+    function restAction(actionKey) {
+      if (state.phase !== 'rest_site' || !state.player) return;
       const p = state.player;
-      if (choice === 'heal') {
-        const healAmt = Math.round(p.maxHp * 0.35);
-        p.hp = Math.min(p.maxHp, p.hp + healAmt);
-        addLog(`💖 [휴식] 체력이 ${healAmt}만큼 회복되었습니다. (현재 HP: ${p.hp}/${p.maxHp})`, 'win');
-      } else if (choice === 'meditate') {
-        p.sanity = Math.min(30, p.sanity + 25);
-        addLog(`🧘 [명상] 정신력이 25만큼 회복되었습니다. (현재 정신력: ${p.sanity})`, 'win');
-      } else if (choice === 'buff_allies') {
-        state.allies.forEach(a => {
-          a.hp = Math.min(a.maxHp, a.hp + Math.round(a.maxHp * 0.3));
-          a.sanity = 0;
+
+      if (actionKey === 'heal') {
+        const amount = Math.round(p.maxHp * 0.35);
+        p.hp = clamp(p.hp + amount, 1, p.maxHp);
+        addLog(`💖 휴식처에서 체력을 ${amount} 회복했습니다. (현재 HP: ${p.hp}/${p.maxHp})`, 'win');
+      } else if (actionKey === 'sanity') {
+        p.sanity = clamp(p.sanity + 20, -45, 45);
+        p.confused = false;
+        addLog(`🧘 명상으로 정신력을 +20 회복하고 혼란 상태를 진정시켰습니다. (현재 정신력: ${p.sanity})`, 'win');
+      } else if (actionKey === 'allies') {
+        state.allies.forEach((ally) => {
+          ally.hp = clamp(ally.hp + Math.round(ally.maxHp * 0.35), 1, ally.maxHp);
+          ally.sanity = 0;
         });
-        addLog(`🤝 [동료 정비] 모든 동료의 체력이 회복되고 정신력이 0으로 안정을 찾았습니다.`, 'capture');
+        addLog(`🤝 동료 전열을 정비해 모든 동료 체력을 35% 회복하고 정신력을 0으로 맞췄습니다.`, 'capture');
       }
-      advanceMap();
+
+      advanceAfterNodeEvent();
     }
 
-    function advanceAfterEnemyCleared(wasCaptured = false) {
-      if (state.player.hp <= 0) {
-        state.phase = 'gameover';
+    function getEnemyPartModifiers(enemy) {
+      if (!enemy || !enemy.isHuman || !enemy.parts) {
+        return { powerPenalty: 0, dmgMult: 1, speedPenalty: 0, headConfusionChance: 0 };
+      }
+      const arms = enemy.parts.arms;
+      const legs = enemy.parts.legs;
+      const head = enemy.parts.head;
+
+      const powerPenalty = arms.destroyed ? 4 : (arms.hp < arms.maxHp * 0.5 ? 2 : 0);
+      const dmgMult = arms.destroyed ? 0.65 : (arms.hp < arms.maxHp * 0.5 ? 0.85 : 1);
+      const speedPenalty = legs.destroyed ? 4 : (legs.hp < legs.maxHp * 0.5 ? 2 : 0);
+      const headConfusionChance = head.destroyed ? 0.45 : 0.2;
+
+      return { powerPenalty, dmgMult, speedPenalty, headConfusionChance };
+    }
+
+    function computeClashRoll(unit, isPlayer) {
+      const base = isPlayer ? unit.basePower : unit.power;
+      const variance = isPlayer ? unit.powerVariance : unit.powerVariance;
+      const roll = base + Math.floor(Math.random() * (variance + 1));
+      const sanityMod = Math.floor((unit.sanity || 0) / 12);
+      const paralysisPen = (unit.status && unit.status.paralysis > 0) ? 3 : 0;
+      const partPen = !isPlayer ? getEnemyPartModifiers(unit).powerPenalty : 0;
+      const legPen = isPlayer && unit.bodyParts && unit.bodyParts.legs && unit.bodyParts.legs.destroyed ? 2 : 0;
+
+      return Math.max(1, roll + sanityMod - paralysisPen - partPen - legPen);
+    }
+
+    function applyDamageToEnemy(rawDamage, sourceLabel = '플레이어') {
+      const e = state.enemy;
+      if (!e) return;
+
+      const mods = getEnemyPartModifiers(e);
+      const finalDamage = Math.max(1, Math.round(rawDamage * mods.dmgMult));
+      e.hp = Math.max(0, e.hp - finalDamage);
+      addLog(`💥 ${sourceLabel}의 공격! ${e.name}에게 ${finalDamage} 피해. (남은 HP: ${e.hp}/${e.maxHp})`, 'win');
+
+      if (e.isHuman && e.parts) {
+        const targetKey = state.selectedBodyPart || 'torso';
+        const part = e.parts[targetKey] || e.parts.torso;
+        if (part && !part.destroyed) {
+          part.hp = Math.max(0, part.hp - finalDamage);
+          if (part.hp <= 0) {
+            part.destroyed = true;
+            addLog(`🦴 [${part.name}] 부위 파괴! (${BODY_PART_META[targetKey].effectDesc})`, 'capture');
+
+            if (targetKey === 'head') {
+              e.sanity = clamp(e.sanity - 15, -45, 45);
+              if (Math.random() < 0.5) {
+                addLog(`😵 머리 파괴 충격으로 ${e.name}이(가) 혼란에 빠져 행동이 흔들립니다!`, 'status');
+              }
+            }
+
+            if (targetKey === 'head' || targetKey === 'torso') {
+              e.hp = 0;
+              addLog(`☠️ 핵심 부위(${part.name}) 파괴로 ${e.name}이(가) 즉사했습니다!`, 'win');
+            }
+          }
+        }
+      }
+    }
+
+    function applyKeywordEffectsOnHit() {
+      const p = state.player;
+      const e = state.enemy;
+      if (!p || !e) return;
+
+      // Burn application & detonation
+      const burnAdd = p.gear.burnOnHit;
+      if (burnAdd > 0) {
+        e.status.burn += burnAdd;
+        addLog(`🔥 화상 +${burnAdd} 부여 (현재 화상: ${e.status.burn})`, 'status');
+      }
+
+      if (e.status.burn >= p.gear.burnDetonateThreshold) {
+        const consumedBurn = e.status.burn;
+        e.status.burn = 0;
+        const burstDmg = 18 + consumedBurn * 5;
+        addLog(`💣 [화상 폭발!] 화상 ${consumedBurn}중첩 소모 → ${burstDmg} 폭발 피해!`, 'capture');
+        applyDamageToEnemy(burstDmg, '화상 폭발');
+
+        if (e.isHuman && e.parts) {
+          const targetPart = e.parts[state.selectedBodyPart] || e.parts.torso;
+          if (targetPart && !targetPart.destroyed) {
+            targetPart.hp = 0;
+            targetPart.destroyed = true;
+            addLog(`🔥 폭발 충격으로 ${e.name}의 [${targetPart.name}] 부위가 파괴되었습니다!`, 'capture');
+            if (targetPart.id === 'head' || targetPart.id === 'torso') {
+              e.hp = 0;
+              addLog(`☠️ 폭발로 핵심 부위(${targetPart.name})가 파괴되어 적 즉사!`, 'win');
+            }
+          }
+        }
+      }
+
+      // Paralysis application
+      const paraChance = clamp(0.15 + p.gear.paralysisChanceBonus, 0.1, 0.85);
+      if (Math.random() < paraChance) {
+        e.status.paralysis += 1;
+        addLog(`⚡ 마비 +1 부여! (현재 마비: ${e.status.paralysis})`, 'status');
+      }
+
+      // Bleed application
+      const bleedAdd = p.gear.bleedOnHit;
+      if (bleedAdd > 0) {
+        e.status.bleed += bleedAdd;
+        addLog(`🩸 출혈 +${bleedAdd} 부여 (현재 출혈: ${e.status.bleed})`, 'status');
+      }
+    }
+
+    function processAlliesTurn() {
+      const e = state.enemy;
+      const p = state.player;
+      if (!e || e.hp <= 0 || !state.allies.length) return;
+
+      state.allies.forEach((ally) => {
+        if (e.hp <= 0) return;
+
+        // Panic check at Sanity <= -45
+        if (ally.sanity <= -45) {
+          if (Math.random() < 0.65) {
+            addLog(`😱 [패닉] ${ally.name}(정신력 ${ally.sanity})이(가) 공포에 질려 말을 듣지 않고 멍하니 있습니다!`, 'warn');
+            return;
+          }
+        }
+
+        // Normal monster ally betrays/attacks allies if sanity rises >= 15
+        if (ally.category === 'normal' && ally.sanity >= 15) {
+          const friendlyDmg = Math.max(4, Math.round(ally.power * 0.7));
+          p.hp = Math.max(0, p.hp - friendlyDmg);
+          addLog(`👾 [정신력 폭주] 일반 몬스터 동료 ${ally.name}(정신력 ${ally.sanity})이(가) 통제를 벗어나 ${friendlyDmg} 피해를 입혔습니다!`, 'warn');
+          return;
+        }
+
+        // Mid-boss ally betrays if HP <= 30% or Sanity <= -20 (unless subjugated final boss)
+        if (ally.category === 'mid_boss' && !ally.subjugated) {
+          if (ally.hp <= ally.maxHp * 0.3 || ally.sanity <= -20) {
+            addLog(`🗡️ [배신!] 중간 보스 동료 ${ally.name}이(가) 배신하여 적 편으로 돌아섰습니다!`, 'warn');
+            state.allies = state.allies.filter((a) => a.id !== ally.id);
+            e.power += 3;
+            return;
+          }
+        }
+
+        const allyDmg = Math.max(5, ally.power + Math.floor(Math.random() * 4));
+        applyDamageToEnemy(allyDmg, `동료 ${ally.name}`);
+      });
+    }
+
+    function processEndOfTurnStatuses() {
+      const p = state.player;
+      const e = state.enemy;
+
+      // Enemy bleed tick
+      if (e && e.hp > 0 && e.status.bleed > 0) {
+        const bleedDmg = e.status.bleed * 3 + p.gear.bleedTickBonus;
+        e.hp = Math.max(0, e.hp - bleedDmg);
+        addLog(`🩸 [출혈] ${e.name}이(가) 출혈로 ${bleedDmg} 피해를 입었습니다.`, 'status');
+      }
+
+      // Player confusion check (from head hit or sanity <= -45)
+      if (p.sanity <= -45 && !p.confused) {
+        p.confused = true;
+        addLog(`😱 [공포 → 패닉] 정신력이 -45 이하로 떨어져 패닉 상태가 되었습니다!`, 'warn');
+      }
+      if (p.confused && Math.random() < 0.35) {
+        addLog(`🌀 [혼란] 혼란 상태라 명령이 엇갈렸습니다.`, 'warn');
+      }
+    }
+
+    function handleClash() {
+      if (state.phase !== 'combat' || !state.player || !state.enemy) return;
+      const p = state.player;
+      const e = state.enemy;
+
+      // Check enemy paralysis immobilization
+      if (e.status.paralysis > 0 && Math.random() < 0.4) {
+        e.status.paralysis = Math.max(0, e.status.paralysis - 1);
+        const stunDmg = p.basePower + p.bonusDamage + 4;
+        applyDamageToEnemy(stunDmg, '마비 기회 포착');
+        state.clashSummary = {
+          title: '⚡ 적 마비 행동 불능!',
+          detail: `${e.name}이(가) 마비로 움직이지 못해 ${stunDmg} 추가 피해를 입혔습니다.`
+        };
+        processAlliesTurn();
+        processEndOfTurnStatuses();
+        checkBattleEnd();
+        render();
         return;
       }
 
-      // Present 3 cards (가호 or 장비) after defeating/capturing an enemy
+      const pPower = computeClashRoll(p, true);
+      const ePower = computeClashRoll(e, false);
+
+      if (pPower > ePower) {
+        const winDmg = p.basePower + p.bonusDamage + Math.max(3, (pPower - ePower) * 2);
+        state.animTarget = 'enemy';
+        state.clashSummary = {
+          title: `⚔️ 합 승리! (내 위력 ${pPower} > 적 위력 ${ePower})`,
+          detail: `합에서 승리하여 ${e.name}에게 강력한 타격을 가합니다.`
+        };
+        addLog(`⚔️ 합 승리! [내 합: ${pPower}] vs [적 합: ${ePower}]`, 'win');
+        applyDamageToEnemy(winDmg, p.name);
+        applyKeywordEffectsOnHit();
+        p.sanity = clamp(p.sanity + 4, -45, 45);
+        e.sanity = clamp(e.sanity - 8, -45, 45);
+        processAlliesTurn();
+      } else if (pPower === ePower) {
+        state.animTarget = null;
+        state.clashSummary = {
+          title: `🔄 합 비김! (내 위력 ${pPower} = 적 위력 ${ePower})`,
+          detail: `합 위력이 같아 비겼습니다. 다시 합을 겨뤄야 합니다!`
+        };
+        addLog(`🔄 합 비김! [내 합: ${pPower}] = [적 합: ${ePower}] — 다시 합을 칩니다.`, 'info');
+        render();
+        state.animTarget = null;
+        return;
+      } else {
+        const mods = getEnemyPartModifiers(e);
+        const loseDmg = Math.max(5, Math.round((e.power + (ePower - pPower) * 2) * mods.dmgMult));
+        state.animTarget = 'player';
+        state.hp = Math.max(0, p.hp - loseDmg);
+        p.hp = Math.max(0, p.hp - loseDmg);
+        p.sanity = clamp(p.sanity - 9, -45, 45);
+        e.sanity = clamp(e.sanity + 4, -45, 45);
+
+        state.clashSummary = {
+          title: `🛡️ 합 패배... (내 위력 ${pPower} < 적 위력 ${ePower})`,
+          detail: `합에서 밀려 나만 ${loseDmg} 피해를 입고 정신력이 하락했습니다.`
+        };
+        addLog(`🛡️ 합 패배! [내 합: ${pPower}] < [적 합: ${ePower}] → 나만 ${loseDmg} 피해!`, 'warn');
+
+        if (e.isHuman && e.parts && e.parts.head && !e.parts.head.destroyed) {
+          if (Math.random() < mods.headConfusionChance) {
+            p.confused = true;
+            addLog(`🧠 적의 머리/압박 공격으로 [혼란] 상태가 되었습니다!`, 'warn');
+          }
+        }
+        processAlliesTurn();
+      }
+
+      processEndOfTurnStatuses();
+      checkBattleEnd();
+      render();
+      state.animTarget = null;
+    }
+
+    function canCaptureEnemy(enemy) {
+      if (!enemy) return { canCapture: false, mode: null, reason: '' };
+      const hpRatio = enemy.hp / Math.max(1, enemy.maxHp);
+      const isSubjugation = enemy.sanity <= -35 && hpRatio <= 0.15;
+      const isStandardCapture = hpRatio <= 0.20 && enemy.sanity <= -25;
+
+      if (enemy.category === 'boss') {
+        if (isSubjugation) {
+          return { canCapture: true, mode: 'subjugation', reason: '최종 보스 굴복 조건 충족!' };
+        }
+        return {
+          canCapture: false,
+          mode: null,
+          reason: '최종 보스는 굴복(정신력 -35 이하 & 체력 15% 이하)으로만 동료 가능'
+        };
+      }
+
+      if (isSubjugation) {
+        return { canCapture: true, mode: 'subjugation', reason: '굴복 상태! 높은 확률로 동료 합류' };
+      }
+
+      if (isStandardCapture) {
+        return { canCapture: true, mode: 'capture', reason: '체력 20% 이하 & 정신력 -25 이하 포획 가능' };
+      }
+
+      return {
+        canCapture: false,
+        mode: null,
+        reason: '조건: 체력 20% 이하 & 정신력 -25 이하 (또는 굴복: 정신력 -35 이하 & 체력 15% 이하)'
+      };
+    }
+
+    function handleCapture() {
+      if (state.phase !== 'combat' || !state.enemy) return;
+      const e = state.enemy;
+      const info = canCaptureEnemy(e);
+      if (!info.canCapture) return;
+
+      if (info.mode === 'subjugation') {
+        const allyHp = Math.max(1, Math.round(e.maxHp * 0.5));
+        state.allies.push({
+          id: `${e.id}-${Date.now()}`,
+          name: e.name,
+          icon: e.icon,
+          category: e.category,
+          hp: allyHp,
+          maxHp: e.maxHp,
+          sanity: -15,
+          power: Math.max(6, Math.round(e.power * 0.8)),
+          subjugated: true
+        });
+        addLog(`👑 [굴복 성공!] ${e.name}이(가) 완전히 굴복해 동료가 되었습니다! (HP ${allyHp}/${e.maxHp}, 정신력 -15)`, 'capture');
+      } else {
+        const allyHp = Math.max(1, Math.round(e.maxHp * 0.7));
+        state.allies.push({
+          id: `${e.id}-${Date.now()}`,
+          name: e.name,
+          icon: e.icon,
+          category: e.category,
+          hp: allyHp,
+          maxHp: e.maxHp,
+          sanity: 0,
+          power: Math.max(5, Math.round(e.power * 0.75)),
+          subjugated: false
+        });
+        addLog(`🕸️ [포획 성공!] ${e.name}을(를) 포획해 동료로 영입했습니다! (HP ${allyHp}/${e.maxHp}, 정신력 0)`, 'capture');
+      }
+
+      openCardRewardPhase();
+      render();
+    }
+
+    function openCardRewardPhase() {
       const shuffled = [...CARD_POOL].sort(() => Math.random() - 0.5);
       state.rewardCards = shuffled.slice(0, 3);
       state.phase = 'card_reward';
-      if (!wasCaptured) {
-        addLog(`🎁 ${state.enemy.name} 처치 보상! 가호 또는 장비 카드 1장을 선택하세요.`, 'win');
+      addLog(`🎁 전투 승리 보상! 가호 또는 장비 카드 1장을 선택하세요.`, 'win');
+    }
+
+    function checkBattleEnd() {
+      if (state.player.hp <= 0) {
+        state.phase = 'gameover';
+        addLog(`💀 ${state.player.name}이(가) 쓰러졌습니다... 던전 탐험 종료.`, 'warn');
+        return;
+      }
+
+      if (state.enemy && state.enemy.hp <= 0) {
+        addLog(`🏆 ${state.enemy.name} 처치 완료!`, 'win');
+        openCardRewardPhase();
       }
     }
 
     function selectRewardCard(cardId) {
-      if (state.phase !== 'card_reward') return;
+      if (state.phase !== 'card_reward' || !state.player) return;
       const card = state.rewardCards.find((c) => c.id === cardId);
-      const p = state.player;
-      if (!card || !p) return;
+      if (!card) return;
 
       if (card.kind === 'blessing') {
-        const part = p.bodyParts[card.targetPart] || p.bodyParts.torso;
-        const pMeta = BODY_PART_META[part.id];
-        card.applyPart(part, p);
-        addLog(`✨ [가호 획득] [${pMeta.name}]에 '${card.name}' 부여! (${card.desc})`, 'capture');
-      } else if (card.kind === 'gear') {
-        card.applyGear(p);
-        addLog(`⚔️ [장비 획득] '${card.name}' 장착! (${card.desc})`, 'capture');
+        const part = state.player.bodyParts[card.targetPart] || state.player.bodyParts.torso;
+        card.applyPart(part, state.player);
+        addLog(`✨ [가호 부여] [${BODY_PART_META[part.id].name}]에 '${card.name}' 적용!`, 'capture');
+      } else {
+        card.applyGear(state.player);
+        addLog(`⚔️ [장비 장착] '${card.name}' 획득!`, 'capture');
       }
 
-      advanceMap();
+      advanceAfterNodeEvent();
     }
-<!-- ... existing code ... -->
-    function renderMapScreen() {
-      const nodesHtml = state.mapNodes.map((n, i) => {
-        const isCurrent = n.current;
-        const isCompleted = n.completed;
-        const isSelectable = n.selectable;
 
-        let strokeColor = 'rgba(255,255,255,0.2)';
-        let fillColor = '#1a1724';
-        let textColor = 'text-stone-400';
+    function renderHeaderStatus() {
+      const el = document.getElementById('header-status');
+      if (!el) return;
 
-        if (isCompleted) {
-          strokeColor = '#10b981';
-          fillColor = '#064e3b';
-          textColor = 'text-emerald-400';
-        } else if (isCurrent || isSelectable) {
-          strokeColor = '#e0b24a';
-          fillColor = '#451a03';
-          textColor = 'text-amber-300 font-bold';
-        }
+      if (!state.player) {
+        el.innerHTML = `<span class="px-3 py-1.5 rounded-lg bg-black/40 border border-white/10">캐릭터 대기 중</span>`;
+        return;
+      }
 
-        const xPos = 100 + i * 160;
-        const yPos = 120 + (i % 2 === 0 ? -20 : 20);
+      const p = state.player;
+      el.innerHTML = `
+        <span class="px-2.5 py-1 rounded-lg bg-black/40 border border-amber-500/30 text-amber-300">${p.icon} ${escapeHtml(p.name)}</span>
+        <span class="px-2.5 py-1 rounded-lg bg-black/40 border border-emerald-500/30 text-emerald-300">HP ${p.hp}/${p.maxHp}</span>
+        <span class="px-2.5 py-1 rounded-lg bg-black/40 border border-sky-500/30 text-sky-300">정신력 ${p.sanity}</span>
+        <span class="px-2.5 py-1 rounded-lg bg-black/40 border border-purple-500/30 text-purple-300">동료 ${state.allies.length}명</span>
+        <span class="px-2.5 py-1 rounded-lg bg-black/40 border border-white/10 text-stone-300">${state.floor}층</span>
+      `;
+    }
 
-        return `
-          <g class="${isSelectable ? 'map-node-btn' : ''}" data-node-idx="${n.index}">
-            <circle cx="${xPos}" cy="${yPos}" r="32" fill="${fillColor}" stroke="${strokeColor}" stroke-width="${isSelectable ? 3 : 2}" />
-            <text x="${xPos}" y="${yPos + 6}" text-anchor="middle" font-size="22" fill="#ffffff">${n.icon}</text>
-            <text x="${xPos}" y="${yPos + 54}" text-anchor="middle" font-size="12" class="${textColor}">${n.label}</text>
-          </g>
-        `;
-      }).join('');
-
-      // Lines connecting nodes
-      const linesHtml = state.mapNodes.slice(0, -1).map((n, i) => {
-        const x1 = 100 + i * 160;
-        const y1 = 120 + (i % 2 === 0 ? -20 : 20);
-        const x2 = 100 + (i + 1) * 160;
-        const y2 = 120 + ((i + 1) % 2 === 0 ? -20 : 20);
-        const isActive = i < state.currentMapIndex;
-        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${isActive ? '#e0b24a' : 'rgba(255,255,255,0.15)'}" stroke-width="${isActive ? 3 : 2}" stroke-dasharray="${isActive ? 'none' : '4 4'}" />`;
-      }).join('');
+    function renderCharacterSelection() {
+      const cards = Object.values(CHARACTERS).map((c) => `
+        <div class="dark-panel rounded-2xl p-5 flex flex-col justify-between gap-4 border border-white/10 hover:border-amber-400/60 transition-colors">
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-3xl">${c.icon}</span>
+              <span class="text-xs font-mono-num px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/30">
+                HP ${c.maxHp} · 합 ${c.basePower}
+              </span>
+            </div>
+            <h3 class="text-xl font-bold text-white">${escapeHtml(c.name)}</h3>
+            <p class="text-xs sm:text-sm text-stone-300 leading-relaxed">${escapeHtml(c.desc)}</p>
+            <div class="flex flex-wrap gap-1.5 pt-1">
+              ${c.traits.map((t) => `<span class="text-[11px] px-2 py-0.5 rounded bg-white/5 text-stone-300 border border-white/10">${escapeHtml(t)}</span>`).join('')}
+            </div>
+          </div>
+          <button data-char-id="${c.id}" class="rpg-btn w-full py-2.5 px-4 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold text-sm">
+            ${escapeHtml(c.name)}(으)로 시작
+          </button>
+        </div>
+      `).join('');
 
       return `
-        <div class="dark-panel-gold rounded-2xl p-6 text-center space-y-3">
-          <p class="text-xs uppercase tracking-[0.2em] font-mono-num text-amber-400">DUNGEON MAP NAVIGATION</p>
-          <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white">던전 탐색 지도를 선택하세요</h2>
-          <p class="text-sm text-stone-300">활성화된 황금색 노드를 클릭하여 이동할 경로를 결정하세요.</p>
-        </div>
+        <section class="dark-panel-gold rounded-2xl p-6 text-center space-y-2">
+          <p class="text-xs font-mono-num tracking-[0.2em] uppercase text-amber-400">SELECT YOUR RUNNER</p>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-white">던전에 들어설 캐릭터를 선택하세요</h2>
+          <p class="text-xs sm:text-sm text-stone-300 max-w-2xl mx-auto">
+            합 위력이 높으면 피해를 입히고, 같으면 다시 합을 겨루며, 낮으면 나만 피해를 입습니다.
+            인간형 적과 보스는 머리/몸통/팔/다리 부위를 지정해 공략할 수 있습니다.
+          </p>
+        </section>
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          ${cards}
+        </section>
+      `;
+    }
 
-        <div class="dark-panel rounded-2xl p-4 sm:p-6 overflow-x-auto flex justify-center">
-          <svg width="1000" height="230" viewBox="0 0 1000 230" class="max-w-full">
-            ${linesHtml}
-            ${nodesHtml}
+    function renderMapScreen() {
+      const width = 920;
+      const height = 340;
+      const layerCount = state.mapLayers.length;
+      const xStart = 95;
+      const xEnd = width - 95;
+      const xStep = layerCount > 1 ? (xEnd - xStart) / (layerCount - 1) : 0;
+
+      const getNodePos = (layerIdx, nodeIdx, totalInLayer) => {
+        const x = Math.round(xStart + layerIdx * xStep);
+        const span = Math.min(210, (totalInLayer - 1) * 115);
+        const y = totalInLayer === 1
+          ? Math.round(height / 2)
+          : Math.round(height / 2 - span / 2 + (nodeIdx * span) / (totalInLayer - 1));
+        return { x, y };
+      };
+
+      const nodePositions = new Map();
+      state.mapLayers.forEach((layer, lIdx) => {
+        layer.forEach((node, nIdx) => {
+          nodePositions.set(node.id, getNodePos(lIdx, nIdx, layer.length));
+        });
+      });
+
+      const edgeLines = [];
+      state.mapLayers.forEach((layer) => {
+        layer.forEach((node) => {
+          const fromPos = nodePositions.get(node.id);
+          if (!fromPos) return;
+          (node.next || []).forEach((targetId) => {
+            const toPos = nodePositions.get(targetId);
+            if (!toPos) return;
+            const activeEdge = node.completed && node.id === state.currentNodeId;
+            edgeLines.push(`
+              <line
+                x1="${fromPos.x}" y1="${fromPos.y}"
+                x2="${toPos.x}" y2="${toPos.y}"
+                stroke="${activeEdge ? '#f59e0b' : 'rgba(255,255,255,0.18)'}"
+                stroke-width="${activeEdge ? '3' : '2'}"
+                stroke-dasharray="${activeEdge ? 'none' : '5 5'}"
+              />
+            `);
+          });
+        });
+      });
+
+      const nodeSvgs = [];
+      state.mapLayers.forEach((layer) => {
+        layer.forEach((node) => {
+          const pos = nodePositions.get(node.id);
+          if (!pos) return;
+
+          let fill = '#181822';
+          let stroke = 'rgba(255,255,255,0.22)';
+          let strokeWidth = '2';
+          let labelClass = 'fill-stone-400';
+
+          if (node.completed) {
+            fill = '#064e3b';
+            stroke = '#10b981';
+            labelClass = 'fill-emerald-300';
+          } else if (node.selectable) {
+            fill = '#451a03';
+            stroke = '#fbbf24';
+            strokeWidth = '3.5';
+            labelClass = 'fill-amber-300 font-bold';
+          }
+
+          nodeSvgs.push(`
+            <g class="${node.selectable ? 'map-node-selectable' : ''}" data-node-id="${escapeHtml(node.id)}">
+              <circle
+                cx="${pos.x}" cy="${pos.y}" r="28"
+                fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"
+              />
+              <text x="${pos.x}" y="${pos.y + 7}" text-anchor="middle" font-size="20" fill="#ffffff">${node.icon}</text>
+              <text x="${pos.x}" y="${pos.y + 46}" text-anchor="middle" font-size="11" class="${labelClass}">${escapeHtml(node.label)}</text>
+            </g>
+          `);
+        });
+      });
+
+      const selectableNodes = (state.mapLayers[state.currentLayerIndex] || []).filter((n) => n.selectable);
+      const quickButtons = selectableNodes.map((n) => `
+        <button data-node-id="${escapeHtml(n.id)}" class="rpg-btn px-4 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs sm:text-sm font-bold">
+          ${n.icon} ${escapeHtml(n.label)} (${n.floor}층) 이동
+        </button>
+      `).join('');
+
+      return `
+        <section class="dark-panel-gold rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <p class="text-xs font-mono-num uppercase tracking-[0.2em] text-amber-400">SLAY THE SPIRE STYLE MAP · ${state.currentLayerIndex + 1}/${layerCount} 단계</p>
+            <h2 class="text-xl sm:text-2xl font-extrabold text-white">진행할 던전 경로를 선택하세요</h2>
+            <p class="text-xs sm:text-sm text-stone-300">황금색 테두리로 빛나는 노드를 클릭하거나 아래 이동 버튼을 눌러 진행하세요.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            ${quickButtons}
+          </div>
+        </section>
+
+        <section class="dark-panel rounded-2xl p-3 sm:p-5 overflow-x-auto">
+          <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" class="mx-auto block min-w-[720px]">
+            ${edgeLines.join('')}
+            ${nodeSvgs.join('')}
           </svg>
-        </div>
+        </section>
 
-        <div class="dark-panel rounded-2xl p-4 text-xs text-stone-300 flex flex-wrap justify-around gap-2">
-          <span>⚔️ 일반 전투: 몬스터 및 신체 부위 합 진행</span>
-          <span>💀 엘리트전: 강력한 인간형 몬스터</span>
-          <span>🔥 휴식처: 체력·정신력 회복 및 장비/가호 점검</span>
-          <span>❓ 미지의 사건: 무작위 보상</span>
-        </div>
+        <section class="dark-panel rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs text-stone-300">
+          <div class="p-2 rounded-lg bg-black/30">⚔️ <b>전투</b>: 일반/인간형 적</div>
+          <div class="p-2 rounded-lg bg-black/30">💀 <b>중간보스</b>: 강한 인간형 &amp; 배신 변수</div>
+          <div class="p-2 rounded-lg bg-black/30">🔥 <b>휴식처</b>: 체력/정신력/장비/가호 확인</div>
+          <div class="p-2 rounded-lg bg-black/30">❓ <b>사건</b>: 즉시 회복 및 변수</div>
+          <div class="p-2 rounded-lg bg-black/30">👑 <b>최종보스</b>: 굴복으로만 동료화</div>
+        </section>
+
+        ${renderLogBox()}
       `;
     }
 
     function renderRestSiteScreen() {
       const p = state.player;
-      const hpPct = Math.round((p.hp / p.maxHp) * 100);
+      const hpPct = Math.round((p.hp / Math.max(1, p.maxHp)) * 100);
 
-      const blessingsList = BODY_PART_ORDER.map((k) => {
-        const bp = p.bodyParts[k];
-        const meta = BODY_PART_META[k];
-        if (!bp.blessings.length) return null;
+      const blessingsCards = BODY_PART_ORDER.map((key) => {
+        const part = p.bodyParts[key];
+        const meta = BODY_PART_META[key];
+        const itemsHtml = part.blessings.length
+          ? part.blessings.map((b) => `<li class="text-emerald-200">• ${escapeHtml(b)}</li>`).join('')
+          : `<li class="text-stone-500">부여된 가호 없음</li>`;
+
         return `
-          <div class="bg-black/35 border border-emerald-500/30 rounded-xl p-3 space-y-1">
-            <div class="flex items-center gap-2 text-xs font-bold text-emerald-300">
-              <span>${meta.icon} [${meta.name}] 가호</span>
+          <div class="p-3 rounded-xl bg-black/35 border border-white/10 space-y-1">
+            <div class="flex items-center justify-between text-xs font-bold text-amber-300">
+              <span>${meta.icon} ${meta.name}</span>
+              <span class="font-mono-num text-stone-400">${part.destroyed ? '파괴됨' : '정상'}</span>
             </div>
-            <ul class="text-xs text-stone-300 space-y-0.5">
-              ${bp.blessings.map((b) => `<li>• ${escapeHtml(b)}</li>`).join('')}
-            </ul>
+            <ul class="text-xs space-y-0.5">${itemsHtml}</ul>
           </div>
         `;
-      }).filter(Boolean).join('');
+      }).join('');
 
-      const gearList = p.gear.items.length
-        ? p.gear.items.map((g) => `<div class="bg-black/35 border border-amber-500/30 rounded-xl p-2.5 text-xs text-amber-200">⚔️ ${escapeHtml(g)}</div>`).join('')
-        : `<p class="text-xs text-stone-500">장착 중인 장비가 없습니다.</p>`;
+      const gearHtml = p.gear.items.length
+        ? p.gear.items.map((g) => `<div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">⚔️ ${escapeHtml(g)}</div>`).join('')
+        : `<p class="text-xs text-stone-500">장착 중인 키워드 장비가 없습니다.</p>`;
 
-      const alliesStatus = state.allies.length
+      const alliesHtml = state.allies.length
         ? state.allies.map((a) => `
-            <div class="bg-black/40 border border-purple-500/30 rounded-xl p-3 flex justify-between items-center text-xs">
+            <div class="p-3 rounded-xl bg-purple-950/25 border border-purple-400/30 flex items-center justify-between text-xs">
               <div>
-                <span class="font-bold text-purple-300">${a.icon} ${a.name}</span>
-                <span class="text-stone-400 font-mono-num ml-2">정신력: ${a.sanity}</span>
+                <span class="font-bold text-purple-200">${a.icon} ${escapeHtml(a.name)}</span>
+                <span class="text-stone-400 ml-2 font-mono-num">정신력 ${a.sanity}</span>
+                ${a.subjugated ? '<span class="ml-2 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">굴복</span>' : ''}
               </div>
-              <span class="text-emerald-300 font-mono-num font-bold">HP ${a.hp}/${a.maxHp}</span>
+              <span class="font-mono-num font-bold text-emerald-300">HP ${a.hp}/${a.maxHp}</span>
             </div>
           `).join('')
-        : `<p class="text-xs text-stone-500">동행 중인 동료가 없습니다.</p>`;
+        : `<p class="text-xs text-stone-500">현재 동행 중인 동료가 없습니다.</p>`;
 
       return `
-        <div class="dark-panel-gold rounded-2xl p-6 text-center space-y-2">
-          <p class="text-xs font-mono-num text-amber-400">SAFE HAVEN REST SITE</p>
-          <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white">🔥 안식의 휴식처</h2>
-          <p class="text-sm text-stone-300">전열을 정비하고, 현재 신체 가호 및 장비 상태를점검하십시오.</p>
-        </div>
+        <section class="dark-panel-gold rounded-2xl p-6 text-center space-y-1.5">
+          <p class="text-xs font-mono-num uppercase tracking-[0.2em] text-amber-400">REST SITE · STATUS &amp; INVENTORY</p>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-white">🔥 휴식처 — 상태 및 장비/가호 점검</h2>
+          <p class="text-xs sm:text-sm text-stone-300">현재 체력, 정신력, 신체 가호, 키워드 장비, 동료 상태를 확인하고 정비 행동을 선택하세요.</p>
+        </section>
 
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <!-- Status & Inventory Panel (7 cols) -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <div class="lg:col-span-7 space-y-4">
-            <!-- Player Stats -->
             <div class="dark-panel rounded-2xl p-5 space-y-3">
-              <h3 class="text-base font-bold text-amber-300 flex items-center justify-between">
-                <span>👤 플레이어 종합 상태</span>
-                <span class="text-xs text-stone-400 font-mono-num">${p.name}</span>
-              </h3>
-              <div class="grid grid-cols-2 gap-3 font-mono-num text-xs">
-                <div class="bg-black/40 p-3 rounded-xl border border-white/5 space-y-1">
-                  <div class="text-stone-400">체력 (HP)</div>
-                  <div class="text-emerald-300 text-sm font-bold">${p.hp} / ${p.maxHp} (${hpPct}%)</div>
+              <div class="flex items-center justify-between">
+                <h3 class="font-bold text-base text-amber-300">${p.icon} ${escapeHtml(p.name)} 기본 상태</h3>
+                <span class="text-xs font-mono-num text-stone-400">기본 합 ${p.basePower} · 속도 ${p.speed}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-3 font-mono-num">
+                <div class="p-3.5 rounded-xl bg-black/40 border border-white/10">
+                  <div class="text-xs text-stone-400">체력 (HP)</div>
+                  <div class="text-lg font-bold text-emerald-300 mt-0.5">${p.hp} / ${p.maxHp} <span class="text-xs">(${hpPct}%)</span></div>
                 </div>
-                <div class="bg-black/40 p-3 rounded-xl border border-white/5 space-y-1">
-                  <div class="text-stone-400">정신력</div>
-                  <div class="text-amber-300 text-sm font-bold">${p.sanity}</div>
+                <div class="p-3.5 rounded-xl bg-black/40 border border-white/10">
+                  <div class="text-xs text-stone-400">정신력 (Sanity)</div>
+                  <div class="text-lg font-bold text-sky-300 mt-0.5">${p.sanity}</div>
                 </div>
               </div>
             </div>
 
-            <!-- Blessings & Gear Inventory -->
-            <div class="dark-panel rounded-2xl p-5 space-y-4">
-              <h3 class="text-base font-bold text-emerald-300">✨ 보유 신체 가호 (반영구)</h3>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                ${blessingsList || '<p class="text-xs text-stone-500">부여된 신체 가호가 없습니다.</p>'}
-              </div>
-
-              <h3 class="text-base font-bold text-amber-300 pt-2 border-t border-white/10">🎒 보유 장비 키워드</h3>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                ${gearList}
+            <div class="dark-panel rounded-2xl p-5 space-y-3">
+              <h3 class="font-bold text-base text-emerald-300">✨ 신체 가호 (반영구)</h3>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                ${blessingsCards}
               </div>
             </div>
 
-            <!-- Allies Status -->
             <div class="dark-panel rounded-2xl p-5 space-y-3">
-              <h3 class="text-base font-bold text-purple-300">🤝 동료 부대 현황</h3>
+              <h3 class="font-bold text-base text-amber-300">🎒 보유 키워드 장비</h3>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                ${gearHtml}
+              </div>
+            </div>
+
+            <div class="dark-panel rounded-2xl p-5 space-y-3">
+              <h3 class="font-bold text-base text-purple-300">🤝 동행 동료 (${state.allies.length}명)</h3>
               <div class="space-y-2">
-                ${alliesStatus}
+                ${alliesHtml}
               </div>
             </div>
           </div>
 
-          <!-- Rest Actions (5 cols) -->
-          <div class="lg:col-span-5 dark-panel-gold rounded-2xl p-5 space-y-4 flex flex-col justify-between">
+          <div class="lg:col-span-5 dark-panel-gold rounded-2xl p-5 flex flex-col justify-between gap-4">
             <div class="space-y-3">
-              <h3 class="text-lg font-bold text-amber-300">🔥 휴식처 행동 선택</h3>
-              <p class="text-xs text-stone-300 leading-relaxed">다음 탐색을 준비하기 위해 한 가지 행동을 선택할 수 있습니다.</p>
+              <h3 class="font-bold text-lg text-amber-300">휴식처 정비 행동 선택</h3>
+              <p class="text-xs text-stone-300 leading-relaxed">
+                행동 1가지를 선택하면 즉시 반영되고 다음 층 지도로 이동합니다.
+              </p>
 
-              <div class="space-y-3 pt-2">
-                <button data-rest-act="heal" class="rpg-btn w-full p-4 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/50 text-left space-y-1">
-                  <div class="font-bold text-emerald-300 text-sm">💖 체력 회복</div>
-                  <div class="text-xs text-stone-300">체력을 최대 HP의 35%만큼 회복합니다.</div>
-                </button>
+              <button data-rest-action="heal" class="rpg-btn w-full p-4 rounded-xl bg-emerald-950/45 hover:bg-emerald-900/50 border border-emerald-500/40 text-left space-y-1">
+                <div class="font-bold text-sm text-emerald-300">💖 체력 회복 (+35% 최대 HP)</div>
+                <div class="text-xs text-stone-300">상처를 치료해 체력을 회복합니다.</div>
+              </button>
 
-                <button data-rest-act="meditate" class="rpg-btn w-full p-4 rounded-xl bg-amber-950/40 hover:bg-amber-900/50 border border-amber-500/50 text-left space-y-1">
-                  <div class="font-bold text-amber-300 text-sm">🧘 이성 명상</div>
-                  <div class="text-xs text-stone-300">정신력을 +25 안정시키고 공포/패닉 위험을 낮춥니다.</div>
-                </button>
+              <button data-rest-action="sanity" class="rpg-btn w-full p-4 rounded-xl bg-sky-950/45 hover:bg-sky-900/50 border border-sky-500/40 text-left space-y-1">
+                <div class="font-bold text-sm text-sky-300">🧘 정신력 안정 (+20 정신력)</div>
+                <div class="text-xs text-stone-300">정신력을 가다듬고 혼란 상태를 해제합니다.</div>
+              </button>
 
-                <button data-rest-act="buff_allies" class="rpg-btn w-full p-4 rounded-xl bg-purple-950/40 hover:bg-purple-900/50 border border-purple-500/50 text-left space-y-1">
-                  <div class="font-bold text-purple-300 text-sm">🤝 동료 전열 정비</div>
-                  <div class="text-xs text-stone-300">모든 동료의 체력을 회복하고 정신력을 0으로 정돈합니다.</div>
-                </button>
-              </div>
+              <button data-rest-action="allies" class="rpg-btn w-full p-4 rounded-xl bg-purple-950/45 hover:bg-purple-900/50 border border-purple-500/40 text-left space-y-1">
+                <div class="font-bold text-sm text-purple-300">🤝 동료 전열 정비 (동료 HP +35%, 정신력 0)</div>
+                <div class="text-xs text-stone-300">포획/굴복한 동료들의 체력과 정신력을 안정시킵니다.</div>
+              </button>
             </div>
           </div>
+        </section>
+
+        ${renderLogBox()}
+      `;
+    }
+
+    function renderStatusTags(statusObj) {
+      if (!statusObj) return '';
+      const badges = [];
+      if (statusObj.burn > 0) {
+        badges.push(`<span class="px-2 py-0.5 rounded bg-orange-500/20 border border-orange-400/40 text-orange-200 text-xs font-mono-num">🔥 화상 ${statusObj.burn}</span>`);
+      }
+      if (statusObj.bleed > 0) {
+        badges.push(`<span class="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-mono-num">🩸 출혈 ${statusObj.bleed}</span>`);
+      }
+      if (statusObj.paralysis > 0) {
+        badges.push(`<span class="px-2 py-0.5 rounded bg-yellow-500/20 border border-yellow-400/40 text-yellow-200 text-xs font-mono-num">⚡ 마비 ${statusObj.paralysis}</span>`);
+      }
+      return badges.length ? badges.join('') : `<span class="text-xs text-stone-500">상태이상 없음</span>`;
+    }
+
+    function renderCombatScreen() {
+      const p = state.player;
+      const e = state.enemy;
+      if (!p || !e) return renderMapScreen();
+
+      const pHpPct = Math.max(0, Math.min(100, Math.round((p.hp / Math.max(1, p.maxHp)) * 100)));
+      const eHpPct = Math.max(0, Math.min(100, Math.round((e.hp / Math.max(1, e.maxHp)) * 100)));
+      const capInfo = canCaptureEnemy(e);
+
+      let partsSelectorHtml = '';
+      if (e.isHuman && e.parts) {
+        const partButtons = BODY_PART_ORDER.map((key) => {
+          const part = e.parts[key];
+          const meta = BODY_PART_META[key];
+          const selected = state.selectedBodyPart === key;
+          return `
+            <button
+              data-target-part="${key}"
+              ${part.destroyed ? 'disabled' : ''}
+              class="rpg-btn p-2.5 rounded-xl border text-left transition-colors ${
+                part.destroyed
+                  ? 'bg-red-950/30 border-red-900/40 text-red-400/60 line-through'
+                  : selected
+                    ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                    : 'bg-black/35 border-white/10 text-stone-300 hover:border-amber-400/40'
+              }"
+            >
+              <div class="flex items-center justify-between text-xs font-bold">
+                <span>${meta.icon} ${meta.name}</span>
+                <span class="font-mono-num">${part.destroyed ? '파괴' : `${part.hp}/${part.maxHp}`}</span>
+              </div>
+              <div class="text-[11px] text-stone-400 mt-0.5">${escapeHtml(meta.effectDesc)}</div>
+            </button>
+          `;
+        }).join('');
+
+        partsSelectorHtml = `
+          <div class="mt-3 pt-3 border-t border-white/10 space-y-2">
+            <div class="text-xs font-bold text-amber-300">🎯 공격할 신체 부위 지정 (인간형/보스)</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              ${partButtons}
+            </div>
+          </div>
+        `;
+      } else {
+        partsSelectorHtml = `
+          <div class="mt-3 pt-3 border-t border-white/10 text-xs text-stone-400">
+            ℹ️ 일반 몬스터는 별도 신체 부위가 없습니다.
+          </div>
+        `;
+      }
+
+      const alliesStrip = state.allies.length
+        ? `
+          <div class="dark-panel rounded-2xl p-4 space-y-2">
+            <div class="text-xs font-bold text-purple-300">🤝 전투 참가 동료 (${state.allies.length}명)</div>
+            <div class="flex flex-wrap gap-2">
+              ${state.allies.map((a) => `
+                <span class="px-3 py-1.5 rounded-xl bg-purple-950/35 border border-purple-400/30 text-xs font-mono-num text-purple-200">
+                  ${a.icon} ${escapeHtml(a.name)} · HP ${a.hp}/${a.maxHp} · 정신력 ${a.sanity}
+                </span>
+              `).join('')}
+            </div>
+          </div>
+        `
+        : '';
+
+      const summaryBox = state.clashSummary
+        ? `
+          <div class="dark-panel-gold rounded-2xl p-4 space-y-1">
+            <div class="font-bold text-sm text-amber-300">${escapeHtml(state.clashSummary.title)}</div>
+            <div class="text-xs text-stone-300">${escapeHtml(state.clashSummary.detail)}</div>
+          </div>
+        `
+        : '';
+
+      return `
+        <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="dark-panel rounded-2xl p-5 border-sky-500/30 ${state.animTarget === 'player' ? 'anim-hit' : ''}">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5">
+                <span class="text-2xl">${p.icon}</span>
+                <div>
+                  <h3 class="font-bold text-base text-white">${escapeHtml(p.name)}</h3>
+                  <p class="text-xs text-stone-400 font-mono-num">기본 합 ${p.basePower} · 속도 ${p.speed}</p>
+                </div>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-mono-num">
+                정신력 ${p.sanity}${p.sanity <= -45 ? ' (패닉!)' : ''}
+              </span>
+            </div>
+
+            <div class="mt-3 space-y-1.5">
+              <div class="flex justify-between text-xs font-mono-num text-stone-300">
+                <span>체력 (HP)</span>
+                <span>${p.hp} / ${p.maxHp} (${pHpPct}%)</span>
+              </div>
+              <div class="h-3 rounded-full bg-black/60 overflow-hidden border border-white/10">
+                <div class="h-full bg-emerald-500 transition-all duration-300" style="width: ${pHpPct}%"></div>
+              </div>
+            </div>
+
+            <div class="mt-3 flex flex-wrap gap-1.5">
+              ${renderStatusTags(p.status)}
+              ${p.confused ? '<span class="px-2 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 text-purple-200 text-xs">🌀 혼란</span>' : ''}
+            </div>
+          </div>
+
+          <div class="dark-panel rounded-2xl p-5 border-rose-500/30 ${state.animTarget === 'enemy' ? 'anim-hit' : ''}">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5">
+                <span class="text-2xl">${e.icon}</span>
+                <div>
+                  <h3 class="font-bold text-base text-white">${escapeHtml(e.name)}</h3>
+                  <p class="text-xs text-rose-300/90 font-mono-num">${escapeHtml(e.categoryLabel)} · 기본 합 ${e.power}</p>
+                </div>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/30 text-rose-300 text-xs font-mono-num">
+                정신력 ${e.sanity}
+              </span>
+            </div>
+
+            <div class="mt-3 space-y-1.5">
+              <div class="flex justify-between text-xs font-mono-num text-stone-300">
+                <span>체력 (HP)</span>
+                <span>${e.hp} / ${e.maxHp} (${eHpPct}%)</span>
+              </div>
+              <div class="h-3 rounded-full bg-black/60 overflow-hidden border border-white/10">
+                <div class="h-full bg-rose-500 transition-all duration-300" style="width: ${eHpPct}%"></div>
+              </div>
+            </div>
+
+            <p class="text-xs text-stone-400 mt-2">${escapeHtml(e.traitDesc)}</p>
+
+            <div class="mt-2.5 flex flex-wrap gap-1.5">
+              ${renderStatusTags(e.status)}
+            </div>
+
+            ${partsSelectorHtml}
+          </div>
+        </section>
+
+        ${alliesStrip}
+        ${summaryBox}
+
+        <section class="dark-panel rounded-2xl p-4 flex flex-col sm:flex-row gap-3">
+          <button id="btn-clash" class="rpg-btn flex-1 py-3.5 px-5 rounded-xl bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/60 text-amber-200 font-extrabold text-sm sm:text-base">
+            ⚔️ 합 겨루기 진행
+          </button>
+          <button
+            id="btn-capture"
+            ${capInfo.canCapture ? '' : 'disabled'}
+            class="rpg-btn flex-1 py-3.5 px-5 rounded-xl bg-purple-600/30 hover:bg-purple-600/40 border border-purple-400/60 text-purple-200 font-extrabold text-sm sm:text-base"
+          >
+            ${capInfo.mode === 'subjugation' ? '👑 굴복 상태 동료로 만들기' : '🕸️ 포획 시도'}
+          </button>
+        </section>
+
+        <div class="text-xs text-stone-400 px-1">
+          ${escapeHtml(capInfo.reason)}
         </div>
+
+        ${renderLogBox()}
+      `;
+    }
+
+    function renderCardRewardScreen() {
+      const cardEls = state.rewardCards.map((card) => {
+        const badgeLabel = card.kind === 'blessing'
+          ? `✨ 반영구 가호 (${BODY_PART_META[card.targetPart]?.name || '신체'})`
+          : '⚔️ 키워드 장비';
+        const badgeStyle = card.kind === 'blessing'
+          ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+          : 'bg-amber-500/15 border-amber-400/40 text-amber-300';
+
+        return `
+          <div class="dark-panel rounded-2xl p-5 flex flex-col justify-between gap-4 border border-white/10 hover:border-amber-400/60">
+            <div class="space-y-2.5">
+              <span class="inline-block px-2.5 py-1 rounded-lg border text-xs font-bold ${badgeStyle}">
+                ${escapeHtml(badgeLabel)}
+              </span>
+              <h3 class="text-lg font-extrabold text-white">${escapeHtml(card.name)}</h3>
+              <p class="text-xs sm:text-sm text-stone-300 leading-relaxed">${escapeHtml(card.desc)}</p>
+            </div>
+            <button data-reward-id="${escapeHtml(card.id)}" class="rpg-btn w-full py-2.5 px-4 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold text-sm">
+              이 카드 선택
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <section class="dark-panel-gold rounded-2xl p-6 text-center space-y-1.5">
+          <p class="text-xs font-mono-num uppercase tracking-[0.2em] text-amber-400">VICTORY REWARD</p>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-white">🎁 가호 또는 장비 카드 1장을 선택하세요</h2>
+          <p class="text-xs sm:text-sm text-stone-300">가호는 선택한 신체에 반영구적으로 부여되며, 장비는 화상/마비/출혈 키워드를 강화합니다.</p>
+        </section>
+
+        <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          ${cardEls}
+        </section>
+
+        ${renderLogBox()}
+      `;
+    }
+
+    function renderEndScreen(isVictory) {
+      return `
+        <section class="dark-panel-gold rounded-2xl p-8 text-center space-y-4">
+          <div class="text-5xl">${isVictory ? '👑' : '💀'}</div>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-white">
+            ${isVictory ? '던전 정복 성공! 심연의 군주를 쓰러뜨렸습니다!' : '던전 탐험 실패...'}
+          </h2>
+          <p class="text-sm text-stone-300 max-w-xl mx-auto">
+            도달 층수: ${state.floor}층 · 영입 동료: ${state.allies.length}명
+          </p>
+          <button id="btn-restart" class="rpg-btn px-6 py-3 rounded-xl bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/60 text-amber-200 font-bold text-sm">
+            🔄 새 탐험 시작하기
+          </button>
+        </section>
+        ${renderLogBox()}
+      `;
+    }
+
+    function renderLogBox() {
+      const rows = state.logs.slice(0, 20).map((item) => {
+        const colorClass =
+          item.type === 'win'
+            ? 'text-emerald-300'
+            : item.type === 'warn'
+              ? 'text-rose-300'
+              : item.type === 'capture'
+                ? 'text-amber-300'
+                : item.type === 'status'
+                  ? 'text-orange-300'
+                  : 'text-stone-300';
+
+        return `
+          <div class="py-1 border-b border-white/5 last:border-none text-xs flex items-start gap-2">
+            <span class="font-mono-num text-stone-500 shrink-0">[${escapeHtml(item.time)}]</span>
+            <span class="${colorClass}">${escapeHtml(item.message)}</span>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <section class="dark-panel rounded-2xl p-4 space-y-2">
+          <div class="text-xs font-bold text-stone-400 uppercase tracking-wider">📜 전투 및 탐험 기록</div>
+          <div class="max-h-44 overflow-y-auto pr-1">
+            ${rows || '<div class="text-xs text-stone-500">기록이 없습니다.</div>'}
+          </div>
+        </section>
       `;
     }
 
     function render() {
+      renderHeaderStatus();
       const app = document.getElementById('app');
       if (!app) return;
 
-      if (state.phase === 'select_char') {
-        app.innerHTML = renderCharSelection();
-        app.querySelectorAll('[data-select-char]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            startNewRun(btn.getAttribute('data-select-char'));
+      try {
+        if (state.phase === 'select_char') {
+          app.innerHTML = renderCharacterSelection();
+          app.querySelectorAll('[data-char-id]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              startNewRun(btn.getAttribute('data-char-id'));
+            });
           });
-        });
-        return;
-      }
+          return;
+        }
 
-      if (state.phase === 'map') {
-        app.innerHTML = renderMapScreen();
-        app.querySelectorAll('[data-node-idx]').forEach((node) => {
-          node.addEventListener('click', () => {
-            const idx = parseInt(node.getAttribute('data-node-idx'), 10);
-            selectMapNode(idx);
+        if (state.phase === 'map') {
+          app.innerHTML = renderMapScreen();
+          app.querySelectorAll('[data-node-id]').forEach((el) => {
+            const nodeId = el.getAttribute('data-node-id');
+            const curLayer = state.mapLayers[state.currentLayerIndex] || [];
+            const node = curLayer.find((n) => n.id === nodeId);
+            if (node && node.selectable) {
+              el.addEventListener('click', () => selectMapNode(nodeId));
+            }
           });
-        });
-        return;
-      }
+          return;
+        }
 
-      if (state.phase === 'rest_site') {
-        app.innerHTML = renderRestSiteScreen();
-        app.querySelectorAll('[data-rest-act]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            restAction(btn.getAttribute('data-rest-act'));
+        if (state.phase === 'rest_site') {
+          app.innerHTML = renderRestSiteScreen();
+          app.querySelectorAll('[data-rest-action]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              restAction(btn.getAttribute('data-rest-action'));
+            });
           });
-        });
-        return;
-      }
+          return;
+        }
 
-      if (state.phase === 'combat') {
-<!-- ... existing code ... -->
+        if (state.phase === 'combat') {
+          app.innerHTML = renderCombatScreen();
+
+          const btnClash = document.getElementById('btn-clash');
+          if (btnClash) {
+            btnClash.addEventListener('click', handleClash);
+          }
+
+          const btnCapture = document.getElementById('btn-capture');
+          if (btnCapture) {
+            btnCapture.addEventListener('click', handleCapture);
+          }
+
+          app.querySelectorAll('[data-target-part]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              state.selectedBodyPart = btn.getAttribute('data-target-part');
+              render();
+            });
+          });
+          return;
+        }
+
+        if (state.phase === 'card_reward') {
+          app.innerHTML = renderCardRewardScreen();
+          app.querySelectorAll('[data-reward-id]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              selectRewardCard(btn.getAttribute('data-reward-id'));
+            });
+          });
+          return;
+        }
+
+        if (state.phase === 'victory' || state.phase === 'gameover') {
+          app.innerHTML = renderEndScreen(state.phase === 'victory');
+          const btnRestart = document.getElementById('btn-restart');
+          if (btnRestart) {
+            btnRestart.addEventListener('click', () => {
+              state.phase = 'select_char';
+              state.player = null;
+              state.enemy = null;
+              state.allies = [];
+              state.logs = [];
+              render();
+            });
+          }
+          return;
+        }
+      } catch (err) {
+        addLog(`⚠️ 렌더링 중 오류 발생: ${err && err.message ? err.message : String(err)}`, 'warn');
+        app.innerHTML = `
+          <div class="dark-panel rounded-2xl p-6 text-rose-300 text-sm space-y-3">
+            <div class="font-bold">화면 렌더링 중 오류가 발생했습니다.</div>
+            <div>${escapeHtml(err && err.message ? err.message : String(err))}</div>
+          </div>
+        `;
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      render();
+    });
+  </script>
+</body>
+</html>
