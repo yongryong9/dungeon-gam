@@ -1,47 +1,432 @@
-// 1. renderBattleUI() 내 포획 / 굴복 버튼 활성화 조건
-const btnCap = document.getElementById('btn-capture');
-const hpRatio = e.hp / e.maxHp;
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>던전 합(合) 로그라이크</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+    body {
+      background-color: #0d0e12;
+      color: #e0e0e0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 10px;
+    }
+    #game-container {
+      width: 100%;
+      max-width: 960px;
+      background-color: #161821;
+      border: 2px solid #3d4254;
+      border-radius: 12px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.8);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    header {
+      background-color: #10121a;
+      padding: 14px 20px;
+      border-bottom: 2px solid #2a2e3d;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 {
+      font-size: 1.3rem;
+      color: #e0b24a;
+      letter-spacing: 1px;
+    }
+    .screen {
+      display: none;
+      padding: 20px;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .screen.active {
+      display: flex;
+    }
+    .char-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-top: 10px;
+    }
+    .char-card {
+      background: #1f2330;
+      border: 2px solid #3d4254;
+      border-radius: 8px;
+      padding: 16px;
+      cursor: pointer;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+    .char-card:hover {
+      border-color: #e0b24a;
+      background: #282d3e;
+    }
+    .char-card h3 {
+      color: #e0b24a;
+      margin-bottom: 8px;
+    }
+    .char-card p {
+      font-size: 0.85rem;
+      color: #aaa;
+      line-height: 1.4;
+    }
+    .map-container {
+      position: relative;
+      background: #11131a;
+      border: 1px solid #2a2e3d;
+      border-radius: 8px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      overflow-x: auto;
+    }
+    .map-node-btn {
+      cursor: pointer;
+      transition: filter 0.2s ease, stroke-width 0.2s ease, fill 0.2s ease;
+    }
+    .map-node-btn:hover {
+      filter: drop-shadow(0 0 8px rgba(224, 178, 74, 0.8));
+    }
+    .rest-panel {
+      background: #1a1d28;
+      border: 1px solid #3a3f55;
+      border-radius: 8px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .rest-status-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .status-box {
+      background: #12141c;
+      padding: 12px;
+      border-radius: 6px;
+      border: 1px solid #2a2d3d;
+    }
+    .status-box h4 {
+      color: #e0b24a;
+      font-size: 0.9rem;
+      margin-bottom: 6px;
+    }
+    .tag-badge {
+      display: inline-block;
+      background: #2b3042;
+      color: #d1d5db;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.8rem;
+      margin: 2px;
+      border: 1px solid #424961;
+    }
+    .battle-field {
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+      min-height: 220px;
+    }
+    .unit-box {
+      flex: 1;
+      background: #1c1f2b;
+      border: 2px solid #343a4e;
+      border-radius: 8px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      position: relative;
+    }
+    .unit-box.player { border-color: #2b6cb0; }
+    .unit-box.enemy { border-color: #c53030; }
+    .unit-name {
+      font-weight: bold;
+      font-size: 1.1rem;
+      display: flex;
+      justify-content: space-between;
+    }
+    .stat-bar {
+      height: 12px;
+      background: #0d0e12;
+      border-radius: 6px;
+      overflow: hidden;
+      position: relative;
+    }
+    .stat-fill {
+      height: 100%;
+      transition: width 0.3s ease;
+    }
+    .stat-fill.hp { background: #e53e3e; }
+    .body-parts-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .part-btn {
+      background: #252a3a;
+      border: 1px solid #3d445c;
+      color: #ccc;
+      padding: 6px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      cursor: pointer;
+      text-align: left;
+    }
+    .part-btn:hover {
+      border-color: #e0b24a;
+      color: #fff;
+    }
+    .part-btn.selected {
+      background: #4a3b18;
+      border-color: #e0b24a;
+      color: #fff;
+    }
+    .action-panel {
+      display: flex;
+      gap: 10px;
+    }
+    .rpg-btn {
+      flex: 1;
+      background: #2b3042;
+      border: 1px solid #4a526d;
+      color: #fff;
+      padding: 12px;
+      border-radius: 6px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+    .rpg-btn:hover:not(:disabled) {
+      background: #3b425b;
+      border-color: #e0b24a;
+    }
+    .rpg-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .rpg-btn.capture-btn {
+      background: #4c2882;
+      border-color: #7e3af2;
+    }
+    .rpg-btn.capture-btn:hover:not(:disabled) {
+      background: #6032a8;
+    }
+    .battle-log {
+      background: #0d0f14;
+      border: 1px solid #232736;
+      border-radius: 6px;
+      height: 130px;
+      overflow-y: auto;
+      padding: 10px;
+      font-family: monospace;
+      font-size: 0.82rem;
+      color: #a0aec0;
+      display: flex;
+      flex-direction: column-reverse;
+    }
+    .reward-cards {
+      display: flex;
+      gap: 10px;
+    }
+    .reward-card {
+      flex: 1;
+      background: #232736;
+      border: 2px solid #4a526d;
+      border-radius: 6px;
+      padding: 12px;
+      cursor: pointer;
+    }
+    .reward-card:hover {
+      border-color: #e0b24a;
+      background: #2c3245;
+    }
+  </style>
+</head>
+<body>
 
-const canCapture = hpRatio <= 0.20 || e.sp <= -25;
-const canSubjugate = hpRatio <= 0.15 || e.sp <= -35;
+<div id="game-container">
+  <header>
+    <h1>던전 합(合) 로그라이크</h1>
+    <div id="top-status" style="font-size: 0.85rem; color: #a0aec0;"></div>
+  </header>
 
-if (canCapture) {
-  btnCap.disabled = false;
-  btnCap.innerText = canSubjugate
-    ? "👑 굴복 상태 동료 만들기"
-    : "🕸️ 포획 시도 (조건 충족)";
-} else {
-  btnCap.disabled = true;
-  btnCap.innerText = "🕸️ 포획 조건 미충족 (HP 20%↓ 또는 SP -25↓)";
-}
+  <div id="screen-char" class="screen active">
+    <h2>방랑자 캐릭터 선택</h2>
+    <p style="color: #888; font-size: 0.9rem;">던전에 도전할 특색 있는 방랑자를 선택하세요.</p>
+    <div class="char-grid">
+      <div class="char-card" onclick="selectCharacter('normal')">
+        <h3>일반인</h3>
+        <p>균형 잡힌 능력치. 안정적인 전투 기량을 가집니다.</p>
+      </div>
+      <div class="char-card" onclick="selectCharacter('pyro')">
+        <h3>방화범</h3>
+        <p>화상 중첩이 5 이상 쌓이면 화상을 소모해 <b>폭발</b> 피해를 입힙니다.</p>
+      </div>
+      <div class="char-card" onclick="selectCharacter('lightning')">
+        <h3>번개 맞은 사람</h3>
+        <p>합 승리 시 일정 확률로 적에게 <b>마비</b>를 부여합니다.</p>
+      </div>
+      <div class="char-card" onclick="selectCharacter('psycho')">
+        <h3>싸이코</h3>
+        <p>합 승리 시 적에게 <b>출혈</b> 지속 피해 중첩을 추가합니다.</p>
+      </div>
+    </div>
+  </div>
 
-// 2. handleCapture() 내 포획 / 굴복 처리
-function handleCapture() {
-  const e = gameState.enemy;
-  const hpRatio = e.hp / e.maxHp;
+  <div id="screen-map" class="screen">
+    <h2>던전 탐사 지도</h2>
+    <p style="color: #888; font-size: 0.85rem;">활성화된 노드를 선택해 진행하세요.</p>
+    <div class="map-container">
+      <svg id="map-svg" width="600" height="100"></svg>
+    </div>
+  </div>
 
-  const canCapture = hpRatio <= 0.20 || e.sp <= -25;
-  if (!canCapture) return;
+  <div id="screen-battle" class="screen">
+    <div class="battle-field">
+      <div class="unit-box player">
+        <div class="unit-name">
+          <span id="p-name">플레이어</span>
+          <span id="p-sp" style="color: #63b3ed;">SP 0</span>
+        </div>
+        <div class="stat-bar"><div id="p-hp-bar" class="stat-fill hp" style="width: 100%;"></div></div>
+        <div id="p-hp-text" style="font-size: 0.75rem; color: #aaa;">HP 100/100</div>
+        <div id="p-status" style="margin-top: 4px;"></div>
+      </div>
 
-  const canSubjugate = hpRatio <= 0.15 || e.sp <= -35;
+      <div class="unit-box enemy">
+        <div class="unit-name">
+          <span id="e-name">적 몬스터</span>
+          <span id="e-sp" style="color: #63b3ed;">SP 0</span>
+        </div>
+        <div class="stat-bar"><div id="e-hp-bar" class="stat-fill hp" style="width: 100%;"></div></div>
+        <div id="e-hp-text" style="font-size: 0.75rem; color: #aaa;">HP 100/100</div>
+        <div id="e-status" style="margin-top: 4px;"></div>
 
-  if (canSubjugate) {
-    logMsg(`👑 적이 완전히 굴복하여 동료가 되었습니다! (HP 50%, SP -15)`);
-    gameState.allies.push({
-      name: e.name,
-      hp: Math.floor(e.maxHp * 0.5),
-      maxHp: e.maxHp,
-      sp: -15
-    });
-  } else {
-    logMsg(`🕸️ 적을 포획하여 동료로 맞이했습니다! (HP 70%, SP 0)`);
-    gameState.allies.push({
-      name: e.name,
-      hp: Math.floor(e.maxHp * 0.7),
-      maxHp: e.maxHp,
-      sp: 0
-    });
+        <div id="body-parts-wrapper" style="display: none; margin-top: 6px;">
+          <div style="font-size: 0.75rem; color: #e0b24a; margin-bottom: 2px;">조준 부위 선택:</div>
+          <div class="body-parts-grid" id="body-parts-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="action-panel">
+      <button class="rpg-btn" id="btn-clash" onclick="handleClash()">⚔️ 합 겨루기 (Clash)</button>
+      <button class="rpg-btn capture-btn" id="btn-capture" onclick="handleCapture()" disabled>🕸️ 포획 / 굴복 시도</button>
+    </div>
+
+    <div id="reward-panel" style="display: none; background: #1a1d28; padding: 12px; border-radius: 6px; border: 1px solid #e0b24a;">
+      <h3 style="color: #e0b24a; font-size: 0.95rem; margin-bottom: 8px;">전리품 선택 (가호 / 장비)</h3>
+      <div class="reward-cards" id="reward-cards-container"></div>
+    </div>
+
+    <div class="battle-log" id="battle-log"></div>
+  </div>
+
+  <div id="screen-rest" class="screen">
+    <h2>🔥 안식의 휴식처</h2>
+    <p style="color: #aaa; font-size: 0.85rem;">전열을 정비하고 플레이어 및 동료의 상태를 점검합니다.</p>
+
+    <div class="rest-panel">
+      <div class="rest-status-grid">
+        <div class="status-box">
+          <h4>👤 플레이어 상태</h4>
+          <p id="rest-p-stats" style="font-size: 0.85rem; line-height: 1.6;"></p>
+        </div>
+        <div class="status-box">
+          <h4>⚔️ 장착 키워드 장비 및 가호</h4>
+          <div id="rest-p-gears"></div>
+        </div>
+      </div>
+      <div class="status-box">
+        <h4>🤝 보유 동료 목록</h4>
+        <div id="rest-allies" style="font-size: 0.85rem; color: #ccc;">동료 없음</div>
+      </div>
+    </div>
+
+    <button class="rpg-btn" onclick="finishRest()" style="align-self: flex-end; width: 200px;">휴식 완료 및 이동</button>
+  </div>
+</div>
+
+<script>
+  const gameState = {
+    player: {
+      type: 'normal',
+      name: '일반인',
+      maxHp: 100,
+      hp: 100,
+      sp: 0,
+      basePower: 10,
+      status: { burn: 0, bleed: 0, paralysis: 0 },
+      gears: [],
+      blessings: []
+    },
+    enemy: null,
+    allies: [],
+    mapNodes: ['battle', 'event', 'rest', 'elite', 'boss'],
+    currentMapIdx: 0,
+    selectedTargetPart: 'torso'
+  };
+
+  const ARCHETYPES = {
+    normal: { name: '일반인', hp: 100, power: 10 },
+    pyro: { name: '방화범', hp: 90, power: 11 },
+    lightning: { name: '번개 맞은 사람', hp: 95, power: 9 },
+    psycho: { name: '싸이코', hp: 85, power: 8 }
+  };
+
+  function selectCharacter(key) {
+    const arch = ARCHETYPES[key];
+    gameState.player.type = key;
+    gameState.player.name = arch.name;
+    gameState.player.maxHp = arch.hp;
+    gameState.player.hp = arch.hp;
+    gameState.player.basePower = arch.power;
+
+    switchScreen('screen-map');
+    renderMap();
+    updateTopStatus();
   }
 
-  winBattle();
-}
+  function switchScreen(screenId) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(screenId).classList.add('active');
+  }
+
+  function updateTopStatus() {
+    const p = gameState.player;
+    document.getElementById('top-status').innerText =
+      `[${p.name}] HP: ${p.hp}/${p.maxHp} | SP: ${p.sp}`;
+  }
+
+  function renderMap() {
+    const svg = document.getElementById('map-svg');
+    svg.innerHTML = '';
+    const nodes = gameState.mapNodes;
+    const spacing = 500 / (nodes.length - 1);
+
+    for (let i = 0; i < nodes.length - 1; i++) {
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("x1", 50 + i * spacing);
+      line.setAttribute("y1", 50);
+      line.setAttribute("x2", 50 + (i + 1) * spacing);
+      line.setAttribute("y2", 50);
+      line.setAttribute("stroke", i < gameState.currentMapIdx ? "#e0b24a" : "#3d4254");
+      line.setAttribute("stroke-width", "3");
+      svg.appendChild(line);
